@@ -34,6 +34,7 @@ jobs:
       - run: python -m py_compile wrapped.py
       - run: python wrapped.py --demo --out demo.tmp.html
       - run: python wrapped.py --help
+      - run: python -m unittest discover -s tests
 
   smoke:
     runs-on: ubuntu-latest
