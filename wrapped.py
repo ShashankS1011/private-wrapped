@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""private-wrapped: build a "GitHub Wrapped" page that includes your private and
+organization repositories.
+
+Everything runs on your machine. The only network traffic is to api.github.com
+(and your avatar on github.com). Nothing is uploaded anywhere.
+
+Usage:
+    python wrapped.py                 # current year, logged-in user
+    python wrapped.py --year 2025
+    python wrapped.py --open          # open the result in your browser
+
+Auth (first one found wins):
+    1. --token TOKEN
+    2. GH_TOKEN / GITHUB_TOKEN environment variable
+    3. the GitHub CLI:  gh auth login   (then `gh auth token` is used)
+
+The token needs access to your private repos: classic scope `repo` (+ `read:org`),
+or a fine-grained token with read access to Contents, Metadata and Pull requests.
+"""
+import argparse
+import datetime as dt
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import webbrowser
+from pathlib import Path
+
+API = "https://api.github.com"
+HERE = Path(__file__).resolve().parent
+SEARCH_PAUSE = 2.3  # search API allows 30 requests/minute
+
+
+def log(msg):
+    print(msg, file=sys.stderr, flush=True)
+
+
+def find_token(cli_token):
+    if cli_token:
+        return cli_token
+    for var in ("GH_TOKEN", "GITHUB_TOKEN"):
+        if os.environ.get(var):
+            return os.environ[var]
+    gh = shutil.which("gh")
+    if not gh:
+        for p in (r"C:\Program Files\GitHub CLI\gh.exe", "/usr/local/bin/gh", "/opt/homebrew/bin/gh"):
+            if os.path.exists(p):
+                gh = p
+                break
+    if gh:
+        try:
+            out = subprocess.run([gh, "auth", "token"], capture_output=True, text=True, timeout=20)
+            if out.returncode == 0 and out.stdout.strip():
+                return out.stdout.strip()
+        except Exception:
+            pass
+    sys.exit(
+        "No GitHub token found.\n"
+        "  Easiest: install the GitHub CLI (https://cli.github.com) and run:  gh auth login -s repo,read:org\n"
+        "  Or set GH_TOKEN to a personal access token with access to your private repos."
+    )
+
+
+class Client:
+    def __init__(self, token):
+        self.token = token
+        self.last_search = 0.0
+
+    def get(self, path, params=None, search=False, tries=6):
+        url = API + path + ("?" + urllib.parse.urlencode(params) if params else "")
+        for attempt in range(tries):
+            if search:
+                wait = SEARCH_PAUSE - (time.time() - self.last_search)
+                if wait > 0:
+                    time.sleep(wait)
+                self.last_search = time.time()
+            req = urllib.request.Request(url, headers={
+                "Authorization": "Bearer " + self.token,
+                "Accept": "application/vnd.github+json",
+                "X-GitHub-Api-Version": "2022-11-28",
+                "User-Agent": "private-wrapped",
+            })
+            try:
+                with urllib.request.urlopen(req, timeout=60) as r:
+                    return json.loads(r.read().decode("utf-8"))
+            except urllib.error.HTTPError as e:
+                body = e.read().decode("utf-8", "replace")
+                if e.code in (403, 429) and ("rate limit" in body.lower() or e.headers.get("Retry-After")):
+                    delay = int(e.headers.get("Retry-After") or 0) or 65
+                    log(f"  rate limited, waiting {delay}s ...")
+                    time.sleep(delay)
+                    continue
+                if e.code in (502, 503, 504):
+                    time.sleep(3 * (attempt + 1))
+                    continue
+                if e.code == 401:
+                    sys.exit("GitHub rejected the token (401). Run `gh auth login` again or check GH_TOKEN.")
+                if e.code == 404:
+                    return None
+                raise RuntimeError(f"GitHub API {e.code} for {path}: {body[:300]}")
+            except urllib.error.URLError:
+                time.sleep(3 * (attempt + 1))
+        raise RuntimeError("GitHub API kept failing for " + path)
+
+
+def search_windowed(client, kind, base_q, start, end, label):
+    """Fetch every result of a search, splitting the date range so no window
+    exceeds the 1000-result cap of the search API. Yields raw items."""
+    path = "/search/commits" if kind == "commits" else "/search/issues"
+    qual = "author-date" if kind == "commits" else "created"
+
+    def window(a, b):
+        q = f"{base_q} {qual}:{a.isoformat()}..{b.isoformat()}"
+        first = client.get(path, {"q": q, "per_page": 1}, search=True)
+        total = first["total_count"] if first else 0
+        if total == 0:
+            return
+        if total > 1000 and a < b:
+            mid = a + (b - a) // 2
+            yield from window(a, mid)
+            yield from window(mid + dt.timedelta(days=1), b)
+            return
+        if total > 1000:
+            log(f"  warning: {a} has {total} {label}; only the first 1000 are fetched")
+        pages = min((total + 99) // 100, 10)
+        for page in range(1, pages + 1):
+            data = client.get(path, {"q": q, "per_page": 100, "page": page}, search=True)
+            for it in (data or {}).get("items", []):
+                yield it
+        log(f"  {a} .. {b}: {total} {label}")
+
+    yield from window(start, end)
+
+
+def collect(client, login, year):
+    today = dt.date.today()
+    start = dt.date(year, 1, 1)
+    end = min(dt.date(year, 12, 31), today)
+    if start > today:
+        sys.exit(f"{year} has not started yet.")
+
+    log(f"Fetching commits by {login} for {year} ...")
+    commits, seen = [], set()
+    for it in search_windowed(client, "commits", f"author:{login}", start, end, "commits"):
+        repo = it["repository"]["full_name"]
+        key = (repo, it["sha"])
+        if key in seen:
+            continue
+        seen.add(key)
+        commits.append((repo, it["commit"]["author"]["date"], bool(it["repository"]["private"])))
+    log(f"  total: {len(commits)} commits")
+
+    log("Fetching pull requests ...")
+    prs, seen = [], set()
+    for it in search_windowed(client, "issues", f"author:{login} type:pr", start, end, "PRs"):
+        repo = it["repository_url"].rsplit("/repos/", 1)[-1]
+        key = (repo, it["number"])
+        if key in seen:
+            continue
+        seen.add(key)
+        merged = bool((it.get("pull_request") or {}).get("merged_at"))
+        prs.append((repo, it["created_at"], merged))
+    log(f"  total: {len(prs)} PRs")
+
+    log("Counting reviews ...")
+    q = f"reviewed-by:{login} type:pr -author:{login} created:{start.isoformat()}..{end.isoformat()}"
+    rv = client.get("/search/issues", {"q": q, "per_page": 1}, search=True)
+    reviewed = rv["total_count"] if rv else 0
+
+    log("Reading repo details ...")
+    names = sorted({c[0] for c in commits} | {p[0] for p in prs})
+    repos = {}
+    for n in names:
+        info = client.get(f"/repos/{n}") or {}
+        repos[n] = {
+            "name": n,
+            "private": bool(info.get("private", True)),
+            "language": info.get("language"),
+            "stars": info.get("stargazers_count", 0),
+            "owner_is_user": n.split("/")[0].lower() == login.lower(),
+        }
+    return commits, prs, reviewed, repos
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Build a GitHub Wrapped page that includes private and org repos.")
+    ap.add_argument("--year", type=int, default=dt.date.today().year)
+    ap.add_argument("--user", help="GitHub login (default: the user the token belongs to)")
+    ap.add_argument("--token", help="GitHub token (default: GH_TOKEN, GITHUB_TOKEN or `gh auth token`)")
+    ap.add_argument("--out", help="output file (default: wrapped-<year>.html)")
+    ap.add_argument("--open", action="store_true", help="open the page when done")
+    args = ap.parse_args()
+
+    client = Client(find_token(args.token))
+    me = client.get("/user")
+    if not me:
+        sys.exit("Could not read your GitHub profile with that token.")
+    login = args.user or me["login"]
+    if login.lower() != me["login"].lower():
+        log(f"note: fetching public + shared data for {login}; only the token owner's private repos are visible.")
+
+    commits, prs, reviewed, repos = collect(client, login, args.year)
+    if not commits:
+        log("No commits found. Common reasons: wrong year, commits made with an email that is not linked to "
+            "your GitHub account, or an org that blocks this token (check Settings > Applications / SSO).")
+
+    names = sorted(repos)
+    idx = {n: i for i, n in enumerate(names)}
+    data = {
+        "login": login,
+        "name": me.get("name") if login.lower() == me["login"].lower() else login,
+        "year": args.year,
+        "generated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "repos": [repos[n] for n in names],
+        "commits": [[idx[r], d] for r, d, _ in commits],
+        "prs": [[idx[r], d, 1 if m else 0] for r, d, m in prs],
+        "reviewed": reviewed,
+    }
+    template = (HERE / "template.html").read_text(encoding="utf-8")
+    payload = json.dumps(data, separators=(",", ":")).replace("</", "<\\/")
+    html = template.replace("/*__DATA__*/null", payload)
+    out = Path(args.out or f"wrapped-{args.year}.html")
+    out.write_text(html, encoding="utf-8")
+    log(f"\nDone: {out.resolve()}")
+    log("Open it, then use the Privacy panel to blur, rename or hide any repo before sharing.")
+    if args.open:
+        webbrowser.open(out.resolve().as_uri())
+
+
+if __name__ == "__main__":
+    main()

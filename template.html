@@ -1,0 +1,437 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GitHub Wrapped</title>
+<style>
+  :root{--bg:#0b0d17;--ink:#f4f1ff;--mute:#9a97b8;--a:#7c5cff;--b:#00e5a8;--c:#ff5c93;--d:#ffb84d}
+  *{box-sizing:border-box;margin:0}
+  body{background:var(--bg);color:var(--ink);font-family:Inter,system-ui,"Segoe UI",sans-serif;overflow-x:hidden}
+  html.story{scroll-snap-type:y mandatory;scroll-behavior:smooth}
+  body.view-card #story,body.view-story #cardview{display:none}
+  body.view-card{overflow:hidden;background:#1a1a1a}
+  .blur{filter:blur(7px);user-select:none}
+
+  /* top bar */
+  #bar{position:fixed;top:0;left:0;right:0;z-index:30;display:flex;gap:8px;align-items:center;padding:12px 14px;pointer-events:none}
+  #bar>*{pointer-events:auto}
+  #bar button,.btn{background:#ffffff1a;color:var(--ink);border:1px solid #ffffff33;padding:8px 14px;border-radius:99px;font:inherit;font-size:13px;cursor:pointer;backdrop-filter:blur(8px)}
+  #bar button.on{background:var(--b);color:#04130e;border-color:var(--b);font-weight:700}
+  #bar .sp{flex:1}
+
+  /* story */
+  section{min-height:100vh;scroll-snap-align:start;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;padding:9vh 6vw 6vh;position:relative;overflow:hidden}
+  section::before{content:"";position:absolute;inset:-20%;z-index:0;opacity:.55;filter:blur(80px);background:radial-gradient(40% 40% at 20% 20%,var(--g1,#7c5cff) 0,transparent 70%),radial-gradient(40% 40% at 80% 80%,var(--g2,#00e5a8) 0,transparent 70%)}
+  section>*{position:relative;z-index:1}
+  .k{font-size:clamp(14px,1.6vw,18px);letter-spacing:.18em;text-transform:uppercase;color:var(--mute);margin-bottom:1.2rem}
+  .big{font-size:clamp(72px,17vw,220px);font-weight:900;line-height:.95;letter-spacing:-.04em;background:linear-gradient(135deg,var(--ink),var(--x,#b9a8ff));-webkit-background-clip:text;background-clip:text;color:transparent}
+  h1{font-size:clamp(40px,8vw,110px);font-weight:900;letter-spacing:-.03em;line-height:1}
+  p.s{font-size:clamp(18px,2.4vw,30px);max-width:28ch;margin-top:1.4rem;color:#dcd8f5;line-height:1.3}
+  p.s b{color:var(--ink)}
+  .tiny{font-size:14px;color:var(--mute);margin-top:1.6rem;max-width:52ch}
+  .bars{display:flex;gap:6px;align-items:flex-end;height:220px;margin-top:2rem;width:min(900px,90vw)}
+  .bars div{flex:1;border-radius:6px 6px 2px 2px;background:linear-gradient(var(--b),var(--a));min-height:3px;position:relative}
+  .bars div.hi{background:linear-gradient(var(--d),var(--c))}
+  .bars div span{position:absolute;bottom:-26px;left:50%;transform:translateX(-50%);font-size:12px;color:var(--mute)}
+  .list{width:min(720px,90vw);margin-top:2rem;text-align:left}
+  .row{display:grid;grid-template-columns:2.2rem 1fr auto;gap:.9rem;align-items:center;padding:.7rem 0;border-bottom:1px solid #ffffff18;font-size:clamp(16px,2vw,22px)}
+  .row i{font-style:normal;color:var(--mute);font-weight:700}
+  .row em{font-style:normal;font-weight:800;color:var(--b)}
+  .row .name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .row .bar{grid-column:2/4;height:6px;border-radius:3px;background:#ffffff14;overflow:hidden}
+  .row .bar u{display:block;height:100%;background:linear-gradient(90deg,var(--a),var(--b))}
+  .tag{font-size:11px;padding:2px 8px;border-radius:99px;margin-left:.6rem;border:1px solid #ffffff30;color:var(--mute);vertical-align:middle}
+  .heat{display:grid;grid-auto-flow:column;grid-template-rows:repeat(7,1fr);gap:3px;margin-top:2rem;width:min(1000px,94vw)}
+  .heat div{aspect-ratio:1;border-radius:3px;background:#ffffff0f}
+  .nav{position:fixed;right:18px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;gap:8px;z-index:9}
+  body.view-card .nav{display:none}
+  .nav a{width:9px;height:9px;border-radius:50%;background:#ffffff40;display:block}
+  .nav a.on{background:var(--b);transform:scale(1.4)}
+  .hint{position:absolute;bottom:22px;color:var(--mute);font-size:13px;animation:bn 1.6s infinite}
+  @keyframes bn{50%{transform:translateY(6px)}}
+  .wide{font-size:clamp(32px,5vw,64px)}
+
+  /* summary card inside the story */
+  .scard{background:linear-gradient(160deg,#1b1740,#0f2a2a);border:1px solid #ffffff22;border-radius:28px;padding:2.2rem;width:min(560px,92vw);text-align:left;box-shadow:0 30px 80px #0008}
+  .scard h2{font-size:28px;margin-bottom:.2rem}
+  .scard .g{display:grid;grid-template-columns:1fr 1fr;gap:1.2rem 1rem;margin-top:1.6rem}
+  .scard .g b{display:block;font-size:34px;letter-spacing:-.02em}
+  .scard .g span{font-size:13px;color:var(--mute)}
+
+  /* shareable card */
+  #cardview{height:100vh;display:flex;justify-content:center;align-items:center;overflow:hidden}
+  #stage{width:720px;height:1280px;flex:none;transform-origin:center center}
+  .card{width:720px;height:1280px;background:#0a0a0a;color:#fff;padding:30px;display:flex;flex-direction:column;gap:18px;font-family:"Segoe UI",Inter,system-ui,sans-serif}
+  .card .head{display:flex;gap:26px;align-items:center}
+  .av{width:176px;height:176px;border-radius:34px;background:#c9b8ff;color:#0a0a0a;font:900 64px "Arial Black",Impact,sans-serif;display:flex;align-items:center;justify-content:center;overflow:hidden;flex:none}
+  .av img{width:100%;height:100%;object-fit:cover}
+  .card h1{font:900 82px/1 "Arial Black","Segoe UI Black",Impact,sans-serif;letter-spacing:-.03em}
+  .who{display:flex;align-items:center;gap:16px;margin-top:14px;font:500 22px Consolas,"Courier New",monospace;color:#ddd;flex-wrap:wrap}
+  .pill{background:#f4f1ea;color:#0a0a0a;border-radius:99px;padding:6px 18px;font:700 22px Consolas,monospace}
+  .tile{border-radius:34px;padding:26px;color:#0a0a0a;position:relative;overflow:hidden}
+  .lab{font:500 21px Consolas,"Courier New",monospace;letter-spacing:.14em;text-transform:uppercase}
+  .crow{display:flex;gap:18px}
+  .num{font:900 148px/1 "Arial Black","Segoe UI Black",Impact,sans-serif;letter-spacing:-.05em}
+  .lime{background:#d4ff3a}.pink{background:#ff4fb0}.lav{background:#c9b8ff}.org{background:#ff6a1a}.blu{background:#2b3bff;color:#fff}
+  .cbars{display:flex;gap:7px;align-items:flex-end;position:absolute;left:26px;right:26px;bottom:24px;height:60px}
+  .cbars i{flex:1;border-radius:4px;background:#0a0a0a55;min-height:3px}
+  .cbars i.hi{background:#0a0a0a}
+  .dots{display:flex;gap:8px;position:absolute;left:26px;bottom:24px}
+  .dots i{width:30px;height:24px;border-radius:9px;background:#0a0a0a}
+  .big2{font:900 52px/1 "Arial Black","Segoe UI Black",Impact,sans-serif;letter-spacing:-.03em;position:absolute;left:26px;bottom:26px;white-space:nowrap}
+  .langs .t{display:flex;justify-content:space-between;align-items:baseline}
+  .langs .t b{font:900 40px "Arial Black",Impact,sans-serif;letter-spacing:-.02em}
+  .stack{display:flex;height:30px;border-radius:15px;overflow:hidden;margin:14px 0 16px}
+  .leg{display:flex;flex-wrap:wrap;gap:8px 22px;font:500 22px Consolas,monospace;color:#e8e8e8}
+  .leg span::before{content:"";display:inline-block;width:16px;height:16px;border-radius:5px;background:var(--c);margin-right:10px;vertical-align:-1px}
+  .power{border:2px solid #f4f1ea;border-radius:34px;padding:24px 28px;display:flex;justify-content:space-between;align-items:center}
+  .power .lab{color:#e8e8e8}
+  .power b{font:900 40px "Arial Black",Impact,sans-serif;letter-spacing:-.02em}
+  .cheat{display:grid;grid-template-rows:repeat(7,1fr);grid-auto-flow:column;gap:3px;height:96px}
+  .cheat i{border-radius:2px;background:#0f2a14}
+  .foot{margin-top:auto;display:flex;justify-content:space-between;align-items:center;font:500 22px Consolas,monospace;color:#bbb}
+  .foot b{display:inline-block;width:22px;height:22px;border-radius:6px;background:#f4f1ea;vertical-align:-4px;margin-right:12px}
+
+  /* privacy panel */
+  #panel{position:fixed;top:0;right:0;bottom:0;width:min(520px,100vw);background:#12141f;border-left:1px solid #ffffff22;z-index:40;transform:translateX(105%);transition:transform .25s;overflow:auto;padding:18px 18px 40px;font-size:14px}
+  #panel.open{transform:none}
+  #panel h3{font-size:18px;margin-bottom:4px}
+  #panel h4{font-size:12px;letter-spacing:.12em;text-transform:uppercase;color:var(--mute);margin:22px 0 8px}
+  #panel p{color:var(--mute);line-height:1.45;margin-bottom:8px}
+  #panel label.c{display:flex;gap:8px;align-items:center;margin:6px 0}
+  #panel select,#panel input[type=text]{background:#0b0d17;color:var(--ink);border:1px solid #ffffff33;border-radius:8px;padding:6px 8px;font:inherit;font-size:13px;min-width:0}
+  #panel .btns{display:flex;gap:6px;flex-wrap:wrap}
+  #panel .btn{padding:6px 11px}
+  .rrow{display:grid;grid-template-columns:1fr auto 108px;gap:8px;align-items:center;padding:7px 0;border-bottom:1px solid #ffffff12}
+  .rrow .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  .rrow small{color:var(--mute)}
+  .rrow input[type=text]{grid-column:1/4}
+  .orow{display:grid;grid-template-columns:1fr 1fr auto;gap:8px;align-items:center;padding:6px 0}
+  #closep{position:absolute;top:12px;right:14px}
+  @media print{#bar,.nav,#panel{display:none!important}}
+</style>
+</head>
+<body class="view-story">
+<div id="bar">
+  <button id="bStory" class="on">Story</button>
+  <button id="bCard">Card</button>
+  <span class="sp"></span>
+  <button id="bPriv">Privacy &amp; names</button>
+  <button id="bSave" title="Download a copy with your hide/rename choices baked in">Save safe copy</button>
+</div>
+<nav class="nav" id="nav"></nav>
+<div id="story"></div>
+<div id="cardview"><div id="stage"><div class="card" id="card"></div></div></div>
+<aside id="panel"></aside>
+
+<script id="data" type="application/json">/*__DATA__*/null</script>
+<script>
+"use strict";
+const RAW = JSON.parse(document.getElementById('data').textContent);
+if (!RAW) { document.body.innerHTML = '<p style="padding:40px">No data. Run <code>python wrapped.py</code> to generate this page.</p>'; throw new Error('no data'); }
+const KEY = `pw:${RAW.login}:${RAW.year}` + (RAW.sanitized ? ':safe' : '');
+const MN=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+const MFULL=['January','February','March','April','May','June','July','August','September','October','November','December'];
+const DN=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+const DFULL=['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
+const COL=['#d4ff3a','#ff4fb0','#c9b8ff','#ff6a1a','#2b3bff'];
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const fmt = n => n.toLocaleString('en');
+const pct = (a,b) => b ? Math.round(a/b*100) : 0;
+const hr = h => (h%12||12) + (h<12?' AM':' PM');
+
+// ---------- settings ----------
+const localTz = (()=>{ try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch(e){ return 'UTC'; } })();
+const defaults = () => ({ tz: localTz, showName: true, showAvatar: true, owners: {}, repos: {} });
+let ST = Object.assign(defaults(), RAW.preset || {});
+try { Object.assign(ST, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch(e){}
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch(e){} };
+
+const ownerOf = r => r.owner || r.name.split('/')[0];
+const shortOf = r => r.name.includes('/') ? r.name.split('/').slice(1).join('/') : r.name;
+const mode = i => (ST.repos[RAW.repos[i].name] || {}).m || 'show';
+
+// "Hidden repo #n": numbered in repo order. In a safe copy, blurred repos are numbered too.
+const isBlurred = i => { const m = mode(i); return m === 'blur' || (m === 'show' && (ST.owners[ownerOf(RAW.repos[i])] || {}).blur); };
+function hiddenNo(i, safe) {
+  let n = 0;
+  for (let k = 0; k <= i; k++) if (mode(k) === 'hide' || (safe && isBlurred(k))) n++;
+  return n;
+}
+function repoLabel(i, safe) {
+  const r = RAW.repos[i], cfg = ST.repos[r.name] || {m:'show'}, o = ownerOf(r);
+  if (r.final) return { text: r.name };               // already sanitized in a safe copy
+  if (cfg.m === 'hide') return { text: `Hidden repo #${hiddenNo(i, safe)}` };
+  if (cfg.m === 'rename') return { text: cfg.t || 'Project' };
+  const text = `${(ST.owners[o] || {}).alias || o}/${shortOf(r)}`;
+  if (isBlurred(i)) return safe ? { text: `Hidden repo #${hiddenNo(i, true)}` } : { text, blur: true };
+  return { text };
+}
+function ownerLabel(o) { const c = ST.owners[o] || {}; return { text: c.alias || o, blur: !!c.blur }; }
+const html = l => l.blur ? `<span class="blur">${esc(l.text)}</span>` : esc(l.text);
+
+// ---------- timezone-aware parts ----------
+const tzCache = {};
+function parts(tz) {
+  if (tzCache[tz]) return tzCache[tz];
+  let f;
+  try { f = new Intl.DateTimeFormat('en-US', { timeZone: tz, hourCycle: 'h23', year:'numeric', month:'2-digit', day:'2-digit', hour:'2-digit' }); }
+  catch(e) { return parts('UTC'); }
+  const one = iso => {
+    const p = {}; for (const x of f.formatToParts(new Date(iso))) p[x.type] = x.value;
+    return { ymd: `${p.year}-${p.month}-${p.day}`, h: +p.hour % 24 };
+  };
+  return tzCache[tz] = { commits: RAW.commits.map(c => one(c[1])), now: one(RAW.generated) };
+}
+
+// ---------- stats ----------
+function compute() {
+  const P = parts(ST.tz), year = String(RAW.year);
+  const live = RAW.commits.map((c,i) => mode(c[0]) !== 'exclude' && P.commits[i].ymd.startsWith(year));
+  const byDay = {}, months = Array(12).fill(0), wd = Array(7).fill(0), hours = Array(24).fill(0);
+  const repoN = {}, ownerN = {}, langN = {};
+  let total = 0, priv = 0, night = 0, weekend = 0;
+  RAW.commits.forEach((c,i) => {
+    if (!live[i]) return;
+    const r = RAW.repos[c[0]], p = P.commits[i], [y,m,d] = p.ymd.split('-').map(Number);
+    const dow = new Date(Date.UTC(y, m-1, d)).getUTCDay();
+    total++; if (r.private) priv++;
+    byDay[p.ymd] = (byDay[p.ymd]||0) + 1; months[m-1]++; wd[dow]++; hours[p.h]++;
+    if (p.h < 5) night++; if (dow === 0 || dow === 6) weekend++;
+    repoN[c[0]] = (repoN[c[0]]||0) + 1;
+    const o = ownerOf(r); ownerN[o] = (ownerN[o]||0) + 1;
+    if (r.language) langN[r.language] = (langN[r.language]||0) + 1;
+  });
+  // calendar
+  const cal = [];
+  const end = P.now.ymd.startsWith(year) ? P.now.ymd : `${year}-12-31`;
+  for (let t = Date.UTC(RAW.year,0,1), e = Date.UTC(+end.slice(0,4), +end.slice(5,7)-1, +end.slice(8,10)); t <= e; t += 864e5) {
+    const k = new Date(t).toISOString().slice(0,10); cal.push([k, byDay[k]||0]);
+  }
+  let cur = 0, best = 0, bs = null, be = null, st = null;
+  for (const [k,n] of cal) { if (n) { if (!cur) st = k; cur++; if (cur > best) { best = cur; bs = st; be = k; } } else cur = 0; }
+  const bestDay = Object.entries(byDay).sort((a,b) => b[1]-a[1])[0] || ['',0];
+  const top = (o,n=1) => Object.entries(o).sort((a,b)=>b[1]-a[1]).slice(0,n);
+  const argmax = a => a.indexOf(Math.max(...a));
+  // PRs
+  let prTotal = 0, prMerged = 0; const prRepo = {};
+  RAW.prs.forEach(p => { if (mode(p[0]) === 'exclude' || !p[1].startsWith(year)) return; prTotal++; if (p[2]) prMerged++; prRepo[p[0]] = (prRepo[p[0]]||0)+1; });
+  const lt = Object.values(langN).reduce((a,b)=>a+b,0);
+  const langs = top(langN,5).map(([name,n]) => ({ name, pct: Math.round(n/lt*100) })).filter(l => l.pct > 0);
+  return { total, priv, night, weekend, months, wd, hours, cal, activeDays: Object.keys(byDay).length,
+    streak: best, streakStart: bs, streakEnd: be, bestDay, bestMonth: argmax(months), peakHour: argmax(hours), topDow: argmax(wd),
+    repos: top(repoN, 99).map(([i,n]) => ({ i:+i, n })), owners: top(ownerN, 99).map(([o,n]) => ({ o, n })),
+    repoCount: Object.keys(repoN).length, langs, prTotal, prMerged, prRepos: top(prRepo, 4).map(([i,n]) => ({ i:+i, n })),
+    reviewed: RAW.reviewed || 0 };
+}
+
+// ---------- rendering ----------
+const fmtDate = s => { const [,m,d] = s.split('-'); return `${MN[m-1]} ${+d}`; };
+const slideHtml = [];
+function S(g1,g2,inner){ slideHtml.push(`<section style="--g1:${g1};--g2:${g2}">${inner}</section>`); }
+const rowHtml = (i, name, n, max, extra='') => `<div class="row"><i>${i}</i><span class="name">${name}${extra}</span><em>${fmt(n)}</em><div class="bar"><u style="width:${pct(n,max)}%"></u></div></div>`;
+const displayName = () => ST.showName ? (RAW.name || RAW.login) : '@' + RAW.login;
+const levelOf = n => n >= 1500 ? 'Legend Mode' : n >= 800 ? 'Sage Mode' : n >= 400 ? 'Code Wizard' : n >= 150 ? 'Builder Mode' : n >= 40 ? 'Warming Up' : 'Just Starting';
+
+function renderStory(s) {
+  slideHtml.length = 0;
+  const maxM = Math.max(...s.months,1), maxH = Math.max(...s.hours,1), maxW = Math.max(...s.wd,1);
+  S('#7c5cff','#00e5a8', `<div class="k">@${esc(RAW.login)}</div><h1>Your ${RAW.year}<br>in code</h1><p class="s">Including the <b>private</b> and <b>org</b> repos your public graph hides.</p><div class="hint">scroll ↓</div>`);
+  if (!s.total) { S('#ff5c93','#7c5cff', `<h1>No commits found</h1><p class="s">Try another year, or check that your commits use an email linked to your GitHub account.</p>`); return finish(); }
+  const privLine = s.priv ? (pct(s.priv,s.total) >= 50 ? `<b>${pct(s.priv,s.total)}%</b> of them (${fmt(s.priv)}) were in private repos, so most of this never shows on your public profile.` : `${fmt(s.priv)} of them were in private repos.`) : 'All of them were in public repos.';
+  S('#00e5a8','#7c5cff', `<div class="k">You made</div><div class="big">${fmt(s.total)}</div><p class="s">commits in ${RAW.year}. ${privLine}</p>`);
+  const owners = s.owners.slice(0,6);
+  S('#ff5c93','#7c5cff', `<div class="k">You touched</div><div class="big" style="--x:#ff9bbd">${s.repoCount}</div><p class="s">repositories across <b>${s.owners.length}</b> ${s.owners.length===1?'account':'accounts and orgs'}.</p>
+    <div class="list">${owners.map((o,i) => { const l = ownerLabel(o.o); return rowHtml(i+1, html(l), o.n, owners[0].n, o.o.toLowerCase()===RAW.login.toLowerCase() ? '<span class="tag">personal</span>' : ''); }).join('')}</div>`);
+  const tr = s.repos.slice(0,6);
+  S('#ffb84d','#ff5c93', `<div class="k">Top repos</div><h1 class="wide">Where you lived</h1>
+    <div class="list">${tr.map((r,i) => rowHtml(i+1, html(repoLabel(r.i)), r.n, tr[0].n, RAW.repos[r.i].private ? '<span class="tag">private</span>' : '')).join('')}</div>
+    <p class="tiny">${pct(tr[0].n, s.total)}% of all your commits went to your top repo.</p>`);
+  S('#7c5cff','#ff5c93', `<div class="k">Your biggest month</div><div class="big" style="--x:#ffd08a">${MFULL[s.bestMonth]}</div><p class="s"><b>${fmt(s.months[s.bestMonth])}</b> commits, ${pct(s.months[s.bestMonth],s.total)}% of your year.</p>
+    <div class="bars">${s.months.map((v,i) => `<div class="${i===s.bestMonth?'hi':''}" style="height:${Math.max(v/maxM*100,1.5)}%"><span>${MN[i][0]}</span></div>`).join('')}</div>`);
+  S('#00e5a8','#ffb84d', `<div class="k">Your wildest day</div><div class="big" style="--x:#7dffd9">${s.bestDay[1]}</div><p class="s">commits on <b>${fmtDate(s.bestDay[0])}</b>.${s.streak>1?` And a <b>${s.streak}-day streak</b> from ${fmtDate(s.streakStart)} to ${fmtDate(s.streakEnd)}.`:''}</p><p class="tiny">${s.activeDays} active days in total.</p>`);
+  const owl = s.peakHour < 5 || s.peakHour >= 22 ? 'night owl' : s.peakHour < 12 ? 'morning coder' : 'afternoon builder';
+  S('#3b2bff','#ff5c93', `<div class="k">You're a</div><h1>${owl}</h1><p class="s">Your peak hour is <b>${hr(s.peakHour)}</b>. <b>${fmt(s.night)}</b> commits landed between midnight and 5 AM.</p>
+    <div class="bars">${s.hours.map((v,i) => `<div class="${i===s.peakHour?'hi':''}" style="height:${Math.max(v/maxH*100,1.5)}%"><span>${i%3===0?i:''}</span></div>`).join('')}</div><p class="tiny" style="margin-top:2.6rem">Times in ${esc(ST.tz)}.</p>`);
+  S('#ffb84d','#00e5a8', `<div class="k">Favorite day</div><h1>${DFULL[s.topDow]}s</h1><p class="s"><b>${fmt(s.weekend)}</b> commits (${pct(s.weekend,s.total)}%) were on weekends.</p>
+    <div class="bars">${s.wd.map((v,i) => `<div class="${i===s.topDow?'hi':''}" style="height:${Math.max(v/maxW*100,1.5)}%"><span>${DN[i]}</span></div>`).join('')}</div><p class="tiny" style="margin-top:2.6rem"></p>`);
+  if (s.prTotal) S('#ff5c93','#00e5a8', `<div class="k">Pull requests</div><div class="big" style="--x:#ff9bbd">${s.prTotal}</div><p class="s">opened, <b>${s.prMerged}</b> merged (${pct(s.prMerged,s.prTotal)}%).${s.reviewed?` Plus <b>${s.reviewed}</b> PRs you reviewed.`:''}</p>
+    <div class="list">${s.prRepos.map((r,i) => `<div class="row"><i>${i+1}</i><span class="name">${html(repoLabel(r.i))}</span><em>${r.n}</em></div>`).join('')}</div>`);
+  S('#7c5cff','#ffb84d', `<div class="k">Your year at a glance</div><h1 class="wide">Every day, shaded</h1><div class="heat" id="heat">${heatCells(s.cal, 'd')}</div><p class="tiny">Brighter means more commits. Blank stretches are real.</p>`);
+  S('#00e5a8','#7c5cff', `<div class="scard"><div class="k" style="margin:0">GitHub Wrapped ${RAW.year}</div><h2>${esc(displayName())}</h2><span style="color:var(--mute)">@${esc(RAW.login)}</span>
+    <div class="g"><div><b>${fmt(s.total)}</b><span>commits</span></div><div><b>${s.prTotal}</b><span>pull requests</span></div>
+    <div><b>${s.repoCount}</b><span>repos</span></div><div><b>${s.streak} days</b><span>longest streak</span></div>
+    <div><b>${pct(s.priv,s.total)}%</b><span>in private repos</span></div><div><b>${hr(s.peakHour)}</b><span>peak hour</span></div></div></div>`);
+  finish();
+  function finish() { $('#story').innerHTML = slideHtml.join(''); buildNav(); }
+}
+function heatCells(cal, kind) {
+  const off = (new Date(cal[0][0] + 'T00:00:00Z').getUTCDay() + 6) % 7, mx = Math.max(...cal.map(c => c[1]), 1);
+  const tag = kind === 'd' ? 'div' : 'i';
+  return `<${tag} style="visibility:hidden"></${tag}>`.repeat(off) + cal.map(([d,n]) => {
+    if (!n) return `<${tag}></${tag}>`;
+    const a = .3 + .7*Math.sqrt(n/mx);
+    return `<${tag} title="${d}: ${n}" style="background:${kind==='d' ? `rgba(0,229,168,${a.toFixed(2)})` : `rgba(57,230,90,${a.toFixed(2)})`}"></${tag}>`;
+  }).join('');
+}
+
+function renderCard(s) {
+  const maxM = Math.max(...s.months,1), langs = s.langs;
+  const initials = (RAW.name || RAW.login).split(/\s+/).map(w => w[0]).join('').slice(0,2).toUpperCase();
+  const avatar = ST.showAvatar
+    ? `<img src="https://github.com/${encodeURIComponent(RAW.login)}.png?size=300" alt="" onerror="var p=this.parentNode;p.textContent='${esc(initials)}'">` : esc(initials);
+  const off = (new Date(s.cal[0][0] + 'T00:00:00Z').getUTCDay() + 6) % 7;
+  $('#card').innerHTML = `
+  <div class="head"><div class="av">${avatar}</div><div><h1>My ${RAW.year}</h1>
+    <div class="who"><span>@${esc(RAW.login)}</span><span class="pill">${pct(s.priv,s.total)}% private</span></div></div></div>
+  <div class="crow">
+    <div class="tile lime" style="flex:1.3;height:300px"><div class="lab">Commits</div><div class="num" style="margin-top:12px">${fmt(s.total)}</div>
+      <div class="cbars">${s.months.map((v,i) => `<i class="${i===s.bestMonth?'hi':''}" style="height:${Math.max(Math.sqrt(v/maxM)*100,6)}%"></i>`).join('')}</div></div>
+    <div class="tile pink" style="flex:1;height:300px"><div class="lab">Streak</div><div class="num" style="margin-top:12px;font-size:136px">${s.streak}</div>
+      <div style="font:800 28px 'Segoe UI',sans-serif;margin-top:6px">days in a row</div><div class="dots">${'<i></i>'.repeat(7)}</div></div>
+  </div>
+  <div class="crow">
+    <div class="tile lav" style="flex:1;height:200px"><div class="lab">Best month</div><div class="big2">${MN[s.bestMonth]}</div></div>
+    <div class="tile org" style="flex:1;height:200px"><div class="lab">Best day</div><div class="big2">${DN[s.topDow]}</div></div>
+    <div class="tile blu" style="flex:1;height:200px"><div class="lab">PRs merged</div><div class="big2" style="font-size:64px">${s.prMerged}</div></div>
+  </div>
+  ${langs.length ? `<div class="langs"><div class="t"><span class="lab" style="color:#e8e8e8">Languages</span><b>${esc(langs[0].name)}</b></div>
+    <div class="stack">${langs.map((l,i) => `<div style="width:${l.pct}%;background:${COL[i]}"></div>`).join('')}</div>
+    <div class="leg">${langs.map((l,i) => `<span style="--c:${COL[i]}">${esc(l.name)} ${l.pct}%</span>`).join('')}</div></div>` : ''}
+  <div class="power"><span class="lab">Power level</span><b>${levelOf(s.total)}</b></div>
+  <div class="cheat" style="grid-template-columns:repeat(${Math.ceil((s.cal.length+off)/7)},1fr)">${heatCells(s.cal,'i')}</div>
+  <div class="foot"><span><b></b>github wrapped</span><span>built locally with private-wrapped</span></div>`;
+  fit();
+}
+function fit() {
+  const st = $('#stage'), s = Math.min(innerWidth/720, (innerHeight)/1280, 1);
+  st.style.transform = `scale(${s})`; st.style.margin = `${-(1280*(1-s))/2}px ${-(720*(1-s))/2}px`;
+}
+addEventListener('resize', fit);
+
+function buildNav() {
+  const secs = [...document.querySelectorAll('#story section')], nav = $('#nav');
+  nav.innerHTML = secs.map((_,i) => `<a href="#" data-i="${i}"></a>`).join('');
+  nav.onclick = e => { e.preventDefault(); const i = e.target.dataset.i; if (i != null) secs[i].scrollIntoView(); };
+  if (window._io) window._io.disconnect();
+  window._io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { const i = secs.indexOf(e.target); [...nav.children].forEach((a,j) => a.classList.toggle('on', i===j)); } }), { threshold: .6 });
+  secs.forEach(x => window._io.observe(x));
+}
+addEventListener('keydown', e => {
+  if (!document.body.classList.contains('view-story') || e.target.matches('input,select,textarea')) return;
+  const secs = [...document.querySelectorAll('#story section')];
+  const cur = secs.findIndex(s => Math.abs(s.getBoundingClientRect().top) < innerHeight/2);
+  if (['ArrowDown','PageDown',' ','ArrowRight'].includes(e.key)) { e.preventDefault(); secs[Math.min(cur+1, secs.length-1)].scrollIntoView(); }
+  if (['ArrowUp','PageUp','ArrowLeft'].includes(e.key)) { e.preventDefault(); secs[Math.max(cur-1, 0)].scrollIntoView(); }
+});
+
+function render() { const s = compute(); renderStory(s); renderCard(s); }
+
+// ---------- privacy panel ----------
+function tzList() {
+  let l = []; try { l = Intl.supportedValuesOf('timeZone'); } catch(e) {}
+  if (!l.length) l = ['UTC','America/New_York','America/Chicago','America/Denver','America/Los_Angeles','Europe/London','Europe/Berlin','Europe/Riga','Asia/Dubai','Asia/Kolkata','Asia/Tokyo','Australia/Sydney'];
+  if (!l.includes(ST.tz)) l.unshift(ST.tz);
+  if (!l.includes('UTC')) l.unshift('UTC');
+  return l;
+}
+function buildPanel() {
+  const owners = [...new Set(RAW.repos.map(ownerOf))];
+  const order = RAW.repos.map((r,i) => ({ i, n: RAW.commits.filter(c => c[0] === i).length })).sort((a,b) => b.n - a.n);
+  const opt = (v, cur, label) => `<option value="${v}" ${v===cur?'selected':''}>${label}</option>`;
+  $('#panel').innerHTML = `
+    <button class="btn" id="closep">Close</button>
+    <h3>Privacy &amp; names</h3>
+    <p>Everything is computed in this page. Your choices are remembered in this browser. Use <b>Save safe copy</b> to get a file you can share.</p>
+    <h4>Display</h4>
+    <label class="c"><input type="checkbox" data-k="showName" ${ST.showName?'checked':''}> Show my real name</label>
+    <label class="c"><input type="checkbox" data-k="showAvatar" ${ST.showAvatar?'checked':''}> Show my avatar on the card</label>
+    <label class="c">Time zone <select data-k="tz">${tzList().map(z => opt(z, ST.tz, z)).join('')}</select></label>
+    <h4>Quick actions for all repos</h4>
+    <div class="btns">
+      <button class="btn" data-bulk="show">Show all</button>
+      <button class="btn" data-bulk="blur-private">Blur private</button>
+      <button class="btn" data-bulk="hide-private">Hide names of private</button>
+      <button class="btn" data-bulk="hide-all">Hide all names</button>
+      <button class="btn" data-bulk="exclude-org">Exclude other people's orgs</button>
+    </div>
+    <h4>Accounts &amp; orgs</h4>
+    <p>Rename an org (for example to "company") and/or blur it. Applies to every repo under it.</p>
+    ${owners.map(o => `<div class="orow" data-owner="${esc(o)}"><span class="n">${esc(o)}</span><input type="text" placeholder="alias, e.g. company" value="${esc((ST.owners[o]||{}).alias||'')}"><label class="c"><input type="checkbox" ${(ST.owners[o]||{}).blur?'checked':''}> blur</label></div>`).join('')}
+    <h4>Repositories</h4>
+    <input type="text" id="rfilter" placeholder="filter repos..." style="width:100%;margin-bottom:6px">
+    <p><b>Show</b> normal · <b>Blur</b> blurred on screen (becomes "Hidden repo" in the saved copy) · <b>Rename</b> your own label · <b>Hide name</b> "Hidden repo #n" · <b>Exclude</b> removed from every number.</p>
+    <div id="rlist">${order.map(({i,n}) => { const r = RAW.repos[i], c = ST.repos[r.name] || {m:'show'}; return `
+      <div class="rrow" data-i="${i}" data-name="${esc(r.name.toLowerCase())}"><span class="n">${esc(r.name)} ${r.private?'<small>private</small>':''}</span><small>${n} commits</small>
+        <select>${opt('show',c.m,'Show')}${opt('blur',c.m,'Blur')}${opt('rename',c.m,'Rename')}${opt('hide',c.m,'Hide name')}${opt('exclude',c.m,'Exclude')}</select>
+        ${c.m==='rename' ? `<input type="text" placeholder="label shown instead" value="${esc(c.t||'')}">` : ''}</div>`; }).join('')}</div>`;
+}
+$('#panel').addEventListener('input', e => {
+  const t = e.target;
+  if (t.id === 'rfilter') { const q = t.value.toLowerCase(); document.querySelectorAll('#rlist .rrow').forEach(r => r.style.display = r.dataset.name.includes(q) ? '' : 'none'); return; }
+  const orow = t.closest('.orow'), rrow = t.closest('.rrow');
+  if (orow) { const o = orow.dataset.owner, c = ST.owners[o] = ST.owners[o] || {};
+    if (t.type === 'text') c.alias = t.value.trim(); else c.blur = t.checked; save(); render(); }
+  else if (rrow) { const name = RAW.repos[+rrow.dataset.i].name, c = ST.repos[name] = ST.repos[name] || {m:'show'};
+    if (t.tagName === 'SELECT') { c.m = t.value; save(); buildPanel(); render(); } else { c.t = t.value; save(); render(); } }
+  else if (t.dataset.k) { const k = t.dataset.k; ST[k] = t.type === 'checkbox' ? t.checked : t.value; save(); render(); }
+});
+$('#panel').addEventListener('click', e => {
+  if (e.target.id === 'closep') return $('#panel').classList.remove('open');
+  const b = e.target.dataset.bulk; if (!b) return;
+  RAW.repos.forEach(r => {
+    const mine = ownerOf(r).toLowerCase() === RAW.login.toLowerCase();
+    if (b === 'show') delete ST.repos[r.name];
+    if (b === 'blur-private' && r.private) ST.repos[r.name] = { m: 'blur' };
+    if (b === 'hide-private' && r.private) ST.repos[r.name] = { m: 'hide' };
+    if (b === 'hide-all') ST.repos[r.name] = { m: 'hide' };
+    if (b === 'exclude-org' && !mine) ST.repos[r.name] = { m: 'exclude' };
+  });
+  if (b === 'show') ST.owners = {};
+  save(); buildPanel(); render();
+});
+
+// ---------- safe copy ----------
+function saveSafeCopy() {
+  const keep = RAW.repos.map((r,i) => mode(i) !== 'exclude');
+  const remap = {}; const repos = [];
+  RAW.repos.forEach((r,i) => {
+    if (!keep[i]) return;
+    remap[i] = repos.length;
+    const o = ownerOf(r), oc = ST.owners[o] || {};
+    const l = repoLabel(i, true);
+    repos.push({ name: l.text, final: true, owner: oc.blur ? 'Hidden org' : (oc.alias || o), private: r.private, language: r.language, stars: 0,
+      owner_is_user: o.toLowerCase() === RAW.login.toLowerCase() });
+  });
+  const dataOut = { login: RAW.login, name: ST.showName ? RAW.name : null, year: RAW.year, generated: RAW.generated, reviewed: RAW.reviewed,
+    sanitized: true, preset: { tz: ST.tz, showName: ST.showName, showAvatar: ST.showAvatar },
+    repos, commits: RAW.commits.filter(c => keep[c[0]]).map(c => [remap[c[0]], c[1]]), prs: RAW.prs.filter(p => keep[p[0]]).map(p => [remap[p[0]], p[1], p[2]]) };
+  const doc = document.documentElement.cloneNode(true);
+  doc.querySelector('#data').textContent = JSON.stringify(dataOut).replace(/<\//g, '<\\/');
+  doc.querySelector('#story').innerHTML = ''; doc.querySelector('#card').innerHTML = ''; doc.querySelector('#panel').innerHTML = ''; doc.querySelector('#panel').className = ''; doc.querySelector('#nav').innerHTML = '';
+  doc.querySelector('body').className = 'view-story'; doc.className = 'story';
+  const blob = new Blob(['<!DOCTYPE html>\n' + doc.outerHTML], { type: 'text/html' });
+  const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `wrapped-${RAW.year}-safe.html`; a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+}
+
+// ---------- wiring ----------
+function setView(v) {
+  document.body.className = 'view-' + v; document.documentElement.className = v === 'story' ? 'story' : '';
+  $('#bStory').classList.toggle('on', v === 'story'); $('#bCard').classList.toggle('on', v === 'card');
+  if (v === 'card') fit();
+}
+$('#bStory').onclick = () => setView('story'); $('#bCard').onclick = () => setView('card');
+$('#bPriv').onclick = () => { buildPanel(); $('#panel').classList.toggle('open'); };
+$('#bSave').onclick = () => {
+  if (!confirm('Save a copy with your choices baked in?\n\n- Excluded repos are removed entirely.\n- Blurred repos are saved as "Hidden repo #n".\n\nThe copy contains your commit timestamps and only the repo names you chose to show.')) return;
+  saveSafeCopy();
+};
+document.title = `GitHub Wrapped ${RAW.year} - @${RAW.login}`;
+document.documentElement.className = 'story';
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,5 @@
+# Generated pages contain your real repo names and commit timestamps. Never commit them.
+wrapped-*.html
+!template.html
+*.json
+__pycache__/
