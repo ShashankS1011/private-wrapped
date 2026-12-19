@@ -3,7 +3,9 @@
 Your **GitHub Wrapped**, including the **private and organization repos** that public wrapped tools can't see.
 
 - Runs **entirely on your machine**. The only network calls go to `api.github.com` (plus your avatar from `github.com`). Nothing is uploaded anywhere.
-- Produces **one self-contained HTML file**: a scrollable story plus a shareable 9:16 card.
+- Produces **one self-contained HTML file** in a bold, Wrapped-style design: a story of up to 26 full-screen slides, plus a 1080×1920 share card.
+- The story covers your year in numbers, a full-year heatmap, streaks, your busiest day, commits by hour and weekday, languages and stack variety, top repos, new repos, pull requests, open-source PRs, AI co-authors, commit-message habits, lines of code, a coding personality, the roles you earned, an all-time chart and goals for next year.
+- Fonts are bundled inside the file (Bricolage Grotesque and JetBrains Mono, both under the SIL Open Font License), so the page loads no web fonts.
 - A built-in **Privacy panel** lets you pick, per repo, whether to show, blur, rename, hide the name of, or completely exclude it. You can also alias whole orgs (for example, `my-employer` becomes `company`).
 - **Save safe copy** exports a file with those choices baked in, so you can share it without leaking names.
 
@@ -22,6 +24,8 @@ gh auth login -s repo,read:org
 python wrapped.py --open
 ```
 
+Want to see it first? `python wrapped.py --demo --open` builds the page from made-up data. It needs no token and makes no network calls.
+
 On Windows use `py wrapped.py --open` if `python` is not on your PATH.
 
 Options:
@@ -32,6 +36,8 @@ Options:
 | `--out file.html` | Output path (default `wrapped-<year>.html`) |
 | `--token TOKEN` | Use a specific token instead of `GH_TOKEN` / `GITHUB_TOKEN` / `gh auth token` |
 | `--open` | Open the result in your browser |
+| `--no-lines` | Skip reading added/deleted lines (faster; hides the lines-of-code slide) |
+| `--demo` | Build from made-up data (no token, no network) |
 
 ### No GitHub CLI?
 
@@ -59,20 +65,34 @@ Open the generated page and click **Privacy & names**:
 
 Org rows let you set an **alias** and/or **blur** for all repos under that org. Quick actions cover the common cases (blur all private, hide all names, exclude orgs you don't own). Your choices are remembered per browser. Time zone, real-name and avatar toggles are in the same panel.
 
-**Save safe copy** downloads `wrapped-<year>-safe.html`. Excluded repos are removed from the file's data, and blurred/hidden/renamed names are replaced, so it is safe to share. The original `wrapped-<year>.html` contains your real repo names, so **do not share that one**. It is git-ignored by default.
+Two more switches sit in the Display group:
+
+- **Use GitHub's contribution calendar.** On by default. GitHub's calendar counts every repo, so **Exclude** does not change it, or the totals, streaks and all-time chart built on it. Turn it off and the page rebuilds the calendar from the commits and PRs it holds, which does respect Exclude.
+- **Show commit scopes.** The `scope` in `feat(scope): ...` can give a project away, so scopes are only ever read from repos set to **Show**. Turn this off to drop them everywhere.
+
+Human co-authors are never named in the story, only counted. AI assistants (Claude, Copilot and similar) are named.
+
+**Save safe copy** downloads `wrapped-<year>-safe.html`. Excluded repos are removed from the file's data, and blurred/hidden/renamed names are replaced, so it is safe to share. The copy also drops human co-author names, keeps scopes and PR titles only for repos set to Show, and keeps GitHub's calendar only while that switch is on. The original `wrapped-<year>.html` contains your real repo names, so **do not share that one**. It is git-ignored by default.
 
 ## What is counted
 
 - **Commits** found by the GitHub search API for `author:<you>`, by author date, split into small date windows so the 1000-result search cap never truncates your year.
-- **Pull requests** you opened (and how many were merged), plus the number of PRs you reviewed.
-- **Languages** are each repo's primary language, weighted by your commits there. This is a rough signal, not line counts.
+- **Pull requests** you opened, how many were merged and how fast (merged minus opened), plus the number of PRs you reviewed. PRs to public repos owned by someone else show up on the open-source slide.
+- **Contributions, streaks, months and weekdays** come from GitHub's contribution calendar (GraphQL), which includes private work. See the switch above.
+- **Languages** weight each of your commits by its repo's language mix (GitHub Linguist bytes). Forks are left out unless they are all you have. It's a signal, not line counts.
+- **Commit messages** are read once and reduced to a few facts: the conventional-commit type and scope, whether the headline was a single character, and the names on `Co-authored-by` lines. The messages themselves are not stored in the page, and neither are any email addresses.
+- **Lines of code** are each commit's additions and deletions (GraphQL, 80 commits per request). Merge commits and commits over 10,000 changed lines are left out of the totals. Those are usually first commits or vendored code.
+- **Roles and personality** are simple thresholds on the numbers above. For example, *Polyglot* needs 8+ languages and *Merge Machine* needs 40+ merged PRs. Builder vs fixer compares `feat` and `fix` commits.
+- **New repos** counts repos your account created this year. It stores only dates, never names.
 
 ## Known limits
 
 - GitHub's commit search only covers **default branches**, and only commits whose author email is **linked to your GitHub account**.
 - Orgs with OAuth app restrictions or SAML SSO may hide their repos until you authorize your token or CLI for that org.
 - GitHub's search API is rate limited (30 requests/minute), so a busy year can take a few minutes. The script waits and retries automatically.
-- The shareable card avatar loads from `github.com`. Uncheck "Show my avatar" to avoid that request.
+- The shareable card avatar loads from `github.com`. Uncheck "Show my avatar" to avoid that request. Demo pages never load it.
+- Reading lines of code adds roughly one GraphQL request per 80 commits. Use `--no-lines` if that is too slow.
+- Times use your browser's time zone. You can change it in the Privacy panel.
 
 ## Files
 
@@ -80,6 +100,8 @@ Org rows let you set an **alias** and/or **blur** for all repos under that org. 
 | --- | --- |
 | `wrapped.py` | Fetches your activity and embeds it into the template |
 | `template.html` | The page: story, card, privacy controls, safe-copy export |
+| `fonts/` | The two bundled fonts and their OFL licenses |
+| `tests/` | Unit tests for the data helpers: `python -m unittest discover -s tests` |
 
 ## License
 
