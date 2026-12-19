@@ -141,7 +141,11 @@ class Payload(unittest.TestCase):
         self.data = wrapped.demo_data(2026)
 
     def test_demo_is_deterministic(self):
-        self.assertEqual(json.dumps(self.data, sort_keys=True), json.dumps(wrapped.demo_data(2026), sort_keys=True))
+        # "generated" is a wall-clock stamp, so it can differ by a second between two calls
+        def stable(d):
+            return json.dumps({k: v for k, v in d.items() if k != "generated"}, sort_keys=True)
+
+        self.assertEqual(stable(self.data), stable(wrapped.demo_data(2026)))
 
     def test_shape(self):
         d = self.data
