@@ -51,11 +51,18 @@ def log(msg):
 # ---------------------------------------------------------------------------
 KNOWN_TYPES = {"feat", "fix", "docs", "chore", "test", "style", "refactor", "build", "ci", "perf", "revert"}
 CONV = re.compile(r"^([A-Za-z]+)(?:\(([^)\n]{1,40})\))?!?:\s")
-COAUTHOR = re.compile(r"^[ \t]*co-authored-by:[ \t]*(.*?)[ \t]*(?:<[^>\n]*>)?[ \t]*$", re.I | re.M)
-AI_NAME = re.compile(
-    r"(?<![\w-])(claude|chatgpt|openai|codex|cursor|gemini|devin|aider|windsurf|codeium|tabnine|jules)(?![\w-])"
-    r"|copilot|gpt-?\d", re.I)
-OID = re.compile(r"^[0-9a-f]{40}$")
+COAUTHOR = re.compile(r"^[ \t]*co-authored-by:[ \t]*(.*?)[ \t]*(?:<([^>\n]*)>)?[ \t]*$", re.I | re.M)
+# A co-author counts as AI only on strong evidence: a [bot] account, an assistant's email domain, or a
+# full product name. Bare first names ("Claude", "Jules", "Devin") are people unless the email says otherwise,
+# because AI co-authors are named on the page and human ones never are.
+AI_PRODUCT = re.compile(
+    r"(claude( (code|opus|sonnet|haiku|fable|instant)\b.*| \d.*)"
+    r"|(github )?copilot( (agent|chat|swe agent))?|copilot-swe-agent"
+    r"|cursor( agent| ai)?|devin( ai)?|chatgpt|openai codex|codex( cli)?|gemini( code assist| cli)"
+    r"|aider( \(.*\))?|windsurf|cascade|codeium|tabnine)", re.I)
+AI_DOMAINS = ("anthropic.com", "openai.com", "cursor.com", "cursor.sh", "cognition.ai", "cognition-labs.com",
+              "devin.ai", "codeium.com", "windsurf.com", "tabnine.com", "aider.chat")
+OID = re.compile(r"[0-9a-f]{40}")
 
 
 def parse_message(msg):
@@ -67,17 +74,29 @@ def parse_message(msg):
     if m and m.group(1).lower() in KNOWN_TYPES:
         ctype = m.group(1).lower()
         scope = (m.group(2) or "").strip() or None
-    names = []
-    for raw in COAUTHOR.findall(text):
+    people, seen = [], set()
+    for raw, email in COAUTHOR.findall(text.replace("\r", "")):
         name = raw.strip()[:60]
-        if name and "@" not in name and name not in names:
-            names.append(name)
-    return {"type": ctype, "scope": scope, "one_char": head if len(head) == 1 else "", "coauthors": names}
+        if not name or "@" in name:
+            continue
+        entry = {"name": name, "ai": is_ai(name, email)}   # decided here, while the email is still known
+        if (name, entry["ai"]) not in seen:
+            seen.add((name, entry["ai"]))
+            people.append(entry)
+    return {"type": ctype, "scope": scope, "one_char": head if len(head) == 1 else "", "coauthors": people}
 
 
-def is_ai(name):
-    """True when a co-author name looks like an AI coding assistant."""
-    return bool(AI_NAME.search(name or ""))
+def is_ai(name, email=""):
+    """True when a co-author is an AI coding assistant. When unsure, False: humans are only counted."""
+    name, email = (name or "").strip(), (email or "").strip().lower()
+    if "[bot]" in name.lower() or "[bot]" in email:
+        return True
+    domain = email.rsplit("@", 1)[-1] if "@" in email else ""
+    if any(domain == d or domain.endswith("." + d) for d in AI_DOMAINS):
+        return True
+    if domain == "users.noreply.github.com" and "copilot" in email.split("@", 1)[0]:
+        return True
+    return bool(AI_PRODUCT.fullmatch(name))
 
 
 def lines_query(items):
@@ -85,7 +104,7 @@ def lines_query(items):
     Returns (query, {"rN.cM": (repo, oid)}). Bad oids or repo names are skipped."""
     groups = {}
     for repo, oid in items:
-        if not OID.match(oid or "") or (repo or "").count("/") != 1:
+        if not OID.fullmatch(oid or "") or (repo or "").count("/") != 1:
             continue
         owner, name = repo.split("/")
         if not owner or not name:
@@ -122,11 +141,13 @@ def build_payload(login, name, year, commits, prs, reviewed, repos, calendar=Non
     for c in commits:
         info = parse_message(c.get("message"))
         co = []
-        for n in info["coauthors"]:
-            if n not in cix:
-                cix[n] = len(coauthors)
-                coauthors.append({"name": n, "ai": is_ai(n)})
-            co.append(cix[n])
+        for person in info["coauthors"]:
+            key = (person["name"], person["ai"])
+            if key not in cix:
+                cix[key] = len(coauthors)
+                coauthors.append(dict(person))
+            if cix[key] not in co:
+                co.append(cix[key])
         add = c.get("add")
         dele = c.get("del")
         out_commits.append([
@@ -211,10 +232,18 @@ def demo_data(year):
     ai_names = ["Claude Sonnet 5.5", "Claude Opus 5.5", "GitHub Copilot"]
     words = ["add", "update", "handle", "refine", "wire", "clean up", "speed up", "rename"]
     nouns = ["invoice export", "login flow", "chart tooltips", "retry logic", "settings page", "cache layer"]
+    today = dt.date.today()
+    last = min(dt.date(year, 12, 31), today) if year >= today.year else dt.date(year, 12, 31)
+
+    def day_in_year(month, day):
+        """Demo dates never land after today, so the calendar and the commits agree."""
+        d = dt.date(year, month, day)
+        return d if d <= last else dt.date(year, 1, 1) + dt.timedelta(days=rnd.randint(0, (last - dt.date(year, 1, 1)).days))
+
     commits = []
     for _ in range(940):
-        month = rnd.choices(range(1, 13), month_w)[0]
-        day = rnd.randint(1, 28)
+        d0 = day_in_year(rnd.choices(range(1, 13), month_w)[0], rnd.randint(1, 28))
+        month, day = d0.month, d0.day
         hour = rnd.choices(range(24), hour_w)[0]
         repo = rnd.choices([r[0] for r in repo_specs], weights)[0]
         kind = rnd.choice(kinds)
@@ -237,8 +266,8 @@ def demo_data(year):
                     "parents": 1, "add": 640000, "del": 0})
     prs = []
     for _ in range(118):
-        month = rnd.choices(range(1, 13), month_w)[0]
-        created = dt.datetime(year, month, rnd.randint(1, 28), rnd.randint(8, 19), rnd.randint(0, 59), tzinfo=dt.timezone.utc)
+        d0 = day_in_year(rnd.choices(range(1, 13), month_w)[0], rnd.randint(1, 28))
+        created = dt.datetime(year, d0.month, d0.day, rnd.randint(8, 19), rnd.randint(0, 59), tzinfo=dt.timezone.utc)
         merged = created + dt.timedelta(minutes=rnd.choice([2, 3, 5, 12, 40, 300, 2000])) if rnd.random() < 0.93 else None
         prs.append({"repo": rnd.choices([r[0] for r in repo_specs[:4]], [5, 4, 2, 1])[0],
                     "created": created.strftime("%Y-%m-%dT%H:%M:%SZ"),
@@ -248,8 +277,7 @@ def demo_data(year):
         prs.append({"repo": "opensource/awesome-lib", "created": f"{year}-06-1{len(prs) % 9}T09:00:00Z",
                     "merged_at": f"{year}-06-20T09:00:00Z" if merged else None, "state": "closed" if merged else "open", "title": title})
     # contribution calendar = commits + PRs per day (days already in the past only)
-    today = dt.date.today()
-    end = min(dt.date(year, 12, 31), today) if year >= today.year else dt.date(year, 12, 31)
+    end = last
     per_day = {}
     for c in commits:
         per_day[c["date"][:10]] = per_day.get(c["date"][:10], 0) + 1
@@ -261,7 +289,7 @@ def demo_data(year):
         d += dt.timedelta(days=1)
     total = sum(n for _, n in cal)
     years = {str(year - 3): 41, str(year - 2): 188, str(year - 1): 402, str(year): total}
-    new_repos = [[f"{year}-{rnd.choices(range(1, 13), month_w)[0]:02d}-{rnd.randint(1, 28):02d}T10:00:00Z",
+    new_repos = [[f"{day_in_year(rnd.choices(range(1, 13), month_w)[0], rnd.randint(1, 28)).isoformat()}T10:00:00Z",
                   1 if rnd.random() < 0.15 else 0, 1 if rnd.random() < 0.5 else 0] for _ in range(23)]
     data = build_payload(login, "Demo Developer", year, commits, prs, 37, repos, cal, years, new_repos)
     data["demo"] = True
@@ -298,6 +326,19 @@ def find_token(cli_token):
     )
 
 
+class SameHostRedirect(urllib.request.HTTPRedirectHandler):
+    """Follow redirects, but never send the token to a different host."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and urllib.parse.urlsplit(newurl).hostname != urllib.parse.urlsplit(req.full_url).hostname:
+            new.remove_header("Authorization")
+        return new
+
+
+OPENER = urllib.request.build_opener(SameHostRedirect)
+
+
 class Client:
     def __init__(self, token):
         self.token = token
@@ -322,7 +363,7 @@ class Client:
             data = json.dumps(body).encode("utf-8") if body is not None else None
             req = urllib.request.Request(url, data=data, headers=self._headers(), method="POST" if data else "GET")
             try:
-                with urllib.request.urlopen(req, timeout=60) as r:
+                with OPENER.open(req, timeout=60) as r:
                     return json.loads(r.read().decode("utf-8"))
             except urllib.error.HTTPError as e:
                 text = e.read().decode("utf-8", "replace")

@@ -39,10 +39,20 @@ class ParseMessage(unittest.TestCase):
         msg = ("feat: x\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>\n"
                "co-authored-by: Jane Doe <jane@example.com>\n"
                "Co-authored-by: Claude Opus 5.5 <noreply@anthropic.com>")
-        self.assertEqual(wrapped.parse_message(msg)["coauthors"], ["Claude Opus 5.5", "Jane Doe"])
+        self.assertEqual(wrapped.parse_message(msg)["coauthors"],
+                         [{"name": "Claude Opus 5.5", "ai": True}, {"name": "Jane Doe", "ai": False}])
 
     def test_coauthor_without_email(self):
-        self.assertEqual(wrapped.parse_message("x\n\nCo-authored-by: Bob")["coauthors"], ["Bob"])
+        self.assertEqual(wrapped.parse_message("x\n\nCo-authored-by: Bob")["coauthors"], [{"name": "Bob", "ai": False}])
+
+    def test_ai_decided_by_email_while_it_is_still_known(self):
+        co = wrapped.parse_message("x\n\nCo-authored-by: Claude <noreply@anthropic.com>\nCo-authored-by: Claude Martin <cm@example.com>")["coauthors"]
+        self.assertEqual(co, [{"name": "Claude", "ai": True}, {"name": "Claude Martin", "ai": False}])
+
+    def test_crlf_trailers_and_breaking_scope(self):
+        m = wrapped.parse_message("feat(api)!: drop v1\r\n\r\nCo-authored-by: GitHub Copilot <x@users.noreply.github.com>\r\n")
+        self.assertEqual((m["type"], m["scope"]), ("feat", "api"))
+        self.assertEqual(m["coauthors"], [{"name": "GitHub Copilot", "ai": True}])
 
     def test_never_returns_email_anywhere(self):
         m = wrapped.parse_message("x\n\nCo-authored-by: <ghost@example.com>")
@@ -51,12 +61,18 @@ class ParseMessage(unittest.TestCase):
 
 class IsAi(unittest.TestCase):
     def test_known_assistants(self):
-        for n in ("Claude Sonnet 5.5", "GitHub Copilot", "copilot-swe-agent[bot]", "Cursor Agent", "Devin AI", "aider (gpt-4o)", "Gemini Code Assist"):
+        for n in ("Claude Sonnet 5.5", "Claude Code", "GitHub Copilot", "copilot-swe-agent[bot]", "Cursor Agent", "Devin AI", "aider (gpt-4o)", "Gemini Code Assist"):
             self.assertTrue(wrapped.is_ai(n), n)
 
-    def test_humans(self):
-        for n in ("Jane Doe", "Claudette Smith", "Marcus Aider-Jones"):
+    def test_humans_with_assistant_first_names(self):
+        for n in ("Jane Doe", "Claudette Smith", "Marcus Aider-Jones", "Claude Martin", "Jules Verne", "Devin Park", "Gemini Rossi", "Copilot-fan Bob", "Claude"):
             self.assertFalse(wrapped.is_ai(n), n)
+
+    def test_email_decides_bare_names(self):
+        self.assertTrue(wrapped.is_ai("Claude", "noreply@anthropic.com"))
+        self.assertTrue(wrapped.is_ai("Jules", "161369871+google-labs-jules[bot]@users.noreply.github.com"))
+        self.assertTrue(wrapped.is_ai("Copilot", "198982749+Copilot@users.noreply.github.com"))
+        self.assertFalse(wrapped.is_ai("Claude", "claude@example.com"))
 
 
 class LinesQuery(unittest.TestCase):
@@ -68,10 +84,56 @@ class LinesQuery(unittest.TestCase):
         self.assertEqual(len(index), 3)
         self.assertEqual(sorted(index.values()), sorted(items))
 
+    def test_oid_with_trailing_newline_is_rejected(self):
+        q, index = wrapped.lines_query([("me/app", "a" * 40 + "\n")])
+        self.assertEqual(index, {})
+
     def test_rejects_bad_oid_and_escapes_names(self):
         q, index = wrapped.lines_query([('me/a"b', "z" * 40), ('me/x"y', "d" * 40)])
         self.assertEqual(len(index), 1)            # the non-hex oid is dropped
         self.assertIn('name: "x\\"y"', q)           # quotes stay inside the string literal
+
+
+class Redirects(unittest.TestCase):
+    def _follow(self, to):
+        import urllib.request
+        req = urllib.request.Request("https://api.github.com/repos/a/b", headers={"Authorization": "Bearer secret"})
+        return wrapped.SameHostRedirect().redirect_request(req, None, 301, "Moved", {}, to)
+
+    def test_token_kept_on_same_host(self):
+        self.assertEqual(self._follow("https://api.github.com/repositories/1").get_header("Authorization"), "Bearer secret")
+
+    def test_token_dropped_on_other_host(self):
+        self.assertIsNone(self._follow("https://elsewhere.example/x").get_header("Authorization"))
+
+
+class FakeClient:
+    def __init__(self, answer):
+        self.answer, self.queries = answer, []
+
+    def graphql(self, query, variables=None):
+        self.queries.append(query)
+        return self.answer(query) if callable(self.answer) else self.answer
+
+
+class FetchLines(unittest.TestCase):
+    def test_maps_answers_back_to_commits(self):
+        commits = [{"repo": "me/app", "oid": "a" * 40}, {"repo": "me/app", "oid": "b" * 40}]
+        fake = FakeClient({"r0": {"c0": {"additions": 5, "deletions": 1}, "c1": None}})
+        wrapped.fetch_lines(fake, commits)
+        self.assertEqual((commits[0]["add"], commits[0]["del"]), (5, 1))
+        self.assertEqual((commits[1]["add"], commits[1]["del"]), (None, None))
+
+    def test_errors_only_reply_leaves_lines_unknown(self):
+        commits = [{"repo": "me/app", "oid": "c" * 40}]
+        wrapped.fetch_lines(FakeClient(None), commits)
+        self.assertEqual((commits[0]["add"], commits[0]["del"]), (None, None))
+
+    def test_batches(self):
+        commits = [{"repo": "me/app", "oid": f"{k:040x}"} for k in range(wrapped.LINES_BATCH + 5)]
+        fake = FakeClient({})
+        wrapped.fetch_lines(fake, commits)
+        self.assertEqual(len(fake.queries), 2)
 
 
 class Payload(unittest.TestCase):
@@ -92,6 +154,12 @@ class Payload(unittest.TestCase):
             self.assertTrue(c[1].startswith("2026-"))
         for p in d["prs"]:
             self.assertEqual(len(p), 6)
+
+    def test_demo_has_no_commits_after_today(self):
+        import datetime as dt
+        today = dt.date.today().isoformat()
+        d = wrapped.demo_data(dt.date.today().year)
+        self.assertFalse([c for c in d["commits"] if c[1][:10] > today])
 
     def test_no_emails_in_payload(self):
         self.assertNotRegex(json.dumps(self.data), r"[\w.+-]+@[\w-]+\.[\w.]+")
