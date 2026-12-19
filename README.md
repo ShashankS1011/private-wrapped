@@ -16,6 +16,18 @@ Your **GitHub Wrapped**, including the **private and organization repos** that p
 - A built-in **Privacy panel** lets you pick, per repo, whether to show, blur, rename, hide the name of, or completely exclude it. You can also alias whole orgs (for example, `my-employer` becomes `company`).
 - **Save safe copy** exports a file with those choices baked in, so you can share it without leaking names.
 
+## Use it in your browser (no install)
+
+Open **https://ayzek-sempai.github.io/private-wrapped/**, paste a GitHub token and your Wrapped is built right in the tab. Same page as the Python tool, same Privacy panel.
+
+**Your token never leaves your browser.**
+- It is held in memory only: not saved to disk, localStorage, cookies or the URL. Reload or close the tab and it is gone.
+- It is only sent to `api.github.com` over HTTPS. There is no server and no analytics, and the page's Content-Security-Policy blocks every other destination (check the Network tab if you like).
+- Use a token that expires in a few days (classic, scopes `repo` and `read:org`) and revoke it afterwards at <https://github.com/settings/tokens>.
+- A token pasted into any web page is only as safe as that page's code. The code is `web/index.html` and `web/collect.js`, and the deployed copy is built from this repo by `.github/workflows/pages.yml`. If you would rather not paste a token, use the Python tool below: it runs on your machine and makes the same page.
+
+The demo with made-up data is at `/demo.html`.
+
 ## Quick start
 
 You need Python 3.9+ (standard library only, no `pip install`) and a GitHub login. To just look around first, run `python wrapped.py --demo --open`: fake data, no token, no network.
@@ -110,8 +122,10 @@ Contributions are welcome. You can develop against the demo data without any tok
 | File | Purpose |
 | --- | --- |
 | `wrapped.py` | Fetches your activity (or builds demo data) and embeds it into the template |
+| `web/` | The browser edition: `index.html` (token form) and `collect.js` (JavaScript port of the data collection) |
 | `template.html` | The page: story, card, privacy controls, safe-copy export |
 | `tests/smoke.mjs` | jsdom test that checks the page and the safe-copy export |
+| `tests/web*.mjs`, `tests/parity.json` | Tests for the browser edition; `parity.json` keeps the JS and Python helpers giving the same answers |
 | `tests/test_wrapped.py` | Unit tests for the data helpers: `python -m unittest discover -s tests` |
 | `fonts/` | The two bundled fonts and their OFL licenses |
 

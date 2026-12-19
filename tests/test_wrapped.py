@@ -181,5 +181,33 @@ class Payload(unittest.TestCase):
         self.assertIn('"t":"/*__FONTS__*/"', html)
 
 
+class Parity(unittest.TestCase):
+    """tests/parity.json is also checked against web/collect.js (tests/web.test.mjs), so the two stay in step."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.p = json.loads((Path(__file__).parent / "parity.json").read_text(encoding="utf-8"))
+
+    def test_messages(self):
+        for case in self.p["messages"]:
+            self.assertEqual(wrapped.parse_message(case["in"]), case["out"], case["in"])
+
+    def test_ai(self):
+        for case in self.p["ai"]:
+            self.assertEqual(wrapped.is_ai(case["name"], case["email"]), case["out"], case)
+
+    def test_lines_query(self):
+        q, idx = wrapped.lines_query([tuple(i) for i in self.p["lines"]["items"]])
+        self.assertEqual(q, self.p["lines"]["query"])
+        self.assertEqual({k: list(v) for k, v in idx.items()}, self.p["lines"]["index"])
+
+    def test_payload(self):
+        i = self.p["payload"]["in"]
+        got = wrapped.build_payload("octo", "Octo Cat", 2026, i["commits"], i["prs"], 3, i["repos"],
+                                    [["2026-01-01", 2]], {"2026": 9}, [["2026-01-01T00:00:00Z", 0, 1]])
+        got.pop("generated")
+        self.assertEqual(json.loads(json.dumps(got)), self.p["payload"]["out"])
+
+
 if __name__ == "__main__":
     unittest.main()
