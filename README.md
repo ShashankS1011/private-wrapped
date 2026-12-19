@@ -2,7 +2,7 @@
 
 Your **GitHub Wrapped**, including the **private and organization repos** that public wrapped tools can't see.
 
-- Runs **entirely on your machine**. The only network calls go to `api.github.com` (plus your avatar from `github.com`). Nothing is uploaded anywhere.
+- Runs **entirely on your machine**. The only network calls go to `api.github.com` (plus your avatar from `github.com`, which redirects to `avatars.githubusercontent.com`). Nothing is uploaded anywhere.
 - Produces **one self-contained HTML file** in a bold, Wrapped-style design: a story of up to 26 full-screen slides, plus a 1080×1920 share card.
 - The story covers your year in numbers, a full-year heatmap, streaks, your busiest day, commits by hour and weekday, languages and stack variety, top repos, new repos, pull requests, open-source PRs, AI co-authors, commit-message habits, lines of code, a coding personality, the roles you earned, an all-time chart and goals for next year.
 - Fonts are bundled inside the file (Bricolage Grotesque and JetBrains Mono, both under the SIL Open Font License), so the page loads no web fonts.
@@ -58,21 +58,21 @@ Open the generated page and click **Privacy & names**:
 | Choice | Effect |
 | --- | --- |
 | **Show** | Repo name displayed normally |
-| **Blur** | Name blurred on screen. In a saved safe copy it becomes `Hidden repo #n` |
+| **Blur** | Name blurred on screen (screen readers hear "blurred"). It is still in the page's data, so in a saved safe copy it becomes `Hidden repo #n` |
 | **Rename** | You type the label to show instead |
 | **Hide name** | Replaced with `Hidden repo #n` (still counted in your stats) |
 | **Exclude** | Removed from every number, chart and list |
 
-Org rows let you set an **alias** and/or **blur** for all repos under that org. Quick actions cover the common cases (blur all private, hide all names, exclude orgs you don't own). Your choices are remembered per browser. Time zone, real-name and avatar toggles are in the same panel.
+Org rows let you set an **alias** and/or **blur** for all repos under that org. Quick actions cover the common cases (blur all private, hide all repo and org names, exclude orgs you don't own). Your choices are remembered per browser. Time zone, real-name and avatar toggles are in the same panel.
 
 Two more switches sit in the Display group:
 
 - **Use GitHub's contribution calendar.** On by default. GitHub's calendar counts every repo, so **Exclude** does not change it, or the totals, streaks and all-time chart built on it. Turn it off and the page rebuilds the calendar from the commits and PRs it holds, which does respect Exclude.
 - **Show commit scopes.** The `scope` in `feat(scope): ...` can give a project away, so scopes are only ever read from repos set to **Show**. Turn this off to drop them everywhere.
 
-Human co-authors are never named in the story, only counted. AI assistants (Claude, Copilot and similar) are named.
+Human co-authors are never named in the story, only counted. AI assistants (Claude, Copilot and similar) are named. A co-author only counts as AI on strong evidence: a `[bot]` account, an assistant's email domain, or a full product name such as "Claude Opus 5.5" or "GitHub Copilot". So a person called Claude or Devin is never named.
 
-**Save safe copy** downloads `wrapped-<year>-safe.html`. Excluded repos are removed from the file's data, and blurred/hidden/renamed names are replaced, so it is safe to share. The copy also drops human co-author names, keeps scopes and PR titles only for repos set to Show, and keeps GitHub's calendar only while that switch is on. The original `wrapped-<year>.html` contains your real repo names, so **do not share that one**. It is git-ignored by default.
+**Save safe copy** downloads `wrapped-<year>-safe.html`. Excluded repos are removed from the file's data, and blurred/hidden/renamed names are replaced, so it is safe to share. The copy also drops human co-author names, keeps scopes and PR titles only for repos set to Show, and keeps GitHub's calendar only while that switch is on. Language sizes are saved as shares, not byte counts. Org names stay visible unless you alias or blur them, and the save dialog lists the ones that will show. The original `wrapped-<year>.html` contains your real repo names, so **do not share that one**. It is git-ignored by default.
 
 ## What is counted
 
