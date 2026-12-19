@@ -175,7 +175,7 @@
   /* nav dots */
   .nav{position:fixed;right:10px;top:50%;transform:translateY(-50%);display:flex;flex-direction:column;z-index:9}
   body.view-card .nav{display:none}
-  .nav a{width:24px;height:22px;display:flex;align-items:center;justify-content:center}
+  .nav a{width:24px;height:24px;display:flex;align-items:center;justify-content:center}
   .nav a::before{content:"";width:8px;height:8px;border-radius:50%;background:rgba(244,239,230,.55);box-shadow:0 0 0 1.5px rgba(21,18,28,.6);transition:transform .2s}
   .nav a.on::before{background:var(--cream);transform:scale(1.5)}
   @media (max-width:700px){.nav{display:none}}
@@ -297,8 +297,11 @@ const motionOK = !matchMedia('(prefers-reduced-motion: reduce)').matches;
 const localTz = (()=>{ try { return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'; } catch(e){ return 'UTC'; } })();
 const hasCal = Array.isArray(RAW.calendar) && RAW.calendar.length > 0;
 const defaults = () => ({ tz: localTz, showName: true, showAvatar: true, calSource: hasCal ? 'github' : 'commits', showScopes: true, owners: {}, repos: {} });
-let ST = Object.assign(defaults(), RAW.preset || {});
-try { Object.assign(ST, JSON.parse(localStorage.getItem(KEY) || '{}')); } catch(e){}
+const ST_KEYS = ['tz', 'showName', 'showAvatar', 'calSource', 'showScopes', 'owners', 'repos'];
+const pick = o => { const out = {}; if (o && typeof o === 'object') for (const k of ST_KEYS) if (Object.prototype.hasOwnProperty.call(o, k)) out[k] = o[k]; return out; };
+let ST = Object.assign(defaults(), pick(RAW.preset));
+try { Object.assign(ST, pick(JSON.parse(localStorage.getItem(KEY) || '{}'))); } catch(e){}
+for (const k of ['owners', 'repos']) if (!ST[k] || typeof ST[k] !== 'object') ST[k] = {};
 if (!hasCal) ST.calSource = 'commits';
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(ST)); } catch(e){} };
 
@@ -324,8 +327,8 @@ function repoLabel(i, safe, short) {
   return { text };
 }
 function ownerLabel(o) { const c = ST.owners[o] || {}; return { text: c.alias || o, blur: !!c.blur }; }
-const lab = l => l.blur ? `<span class="blur">${esc(l.text)}</span>` : esc(l.text);
-const labText = l => l.blur ? 'a blurred repo' : l.text;
+// blur is visual only: the name is hidden from screen readers too, and replaced in the safe copy
+const lab = l => l.blur ? `<span class="blur" aria-hidden="true">${esc(l.text)}</span><span class="sr-only">blurred</span>` : esc(l.text);
 
 // ---------- time-zone-aware parts ----------
 const tzCache = {};
@@ -402,6 +405,8 @@ function compute() {
 
   // the calendar: GitHub's own (every repo) or rebuilt from commits + PRs (respects Exclude)
   s.useGh = ST.calSource === 'github' && hasCal;
+  // a profile without private contributions enabled can return an empty calendar: fall back to commits
+  if (s.useGh && Object.keys(byDayC).length && !RAW.calendar.some(d => d[0].startsWith(Y) && d[1] > 0)) s.useGh = false;
   let cal;
   if (s.useGh) cal = RAW.calendar.filter(d => String(d[0]).startsWith(Y)).map(d => [d[0], +d[1] || 0]);
   else {
@@ -454,6 +459,8 @@ function compute() {
   s.aiShare = s.total ? s.ai / s.total : 0;
   s.dayShare = s.total ? s.daylight / s.total : 0;
   s.bursty = s.calTotal ? [...s.monthsC].sort((a,b)=>b-a).slice(0,3).reduce((a,b)=>a+b,0) / s.calTotal : 0;
+  s.monthsIn = cal.length ? +cal[cal.length - 1][0].slice(5, 7) : 0;
+  s.burstyOn = s.monthsIn >= 6 && s.bursty >= .5;   // three months out of three always look "bursty"; wait for half a year
   s.extMerged = s.ext.filter(e => e.state === 'merged').length;
   s.persona = persona(s);
   s.roles = roles(s);
@@ -462,12 +469,12 @@ function compute() {
 
 function persona(s) {
   const noun = s.builder >= .55 ? 'Architect' : s.builder <= .45 ? 'Fixer' : 'Tinkerer';
-  const adj = s.total && s.night / s.total >= .25 ? 'Midnight' : s.bursty >= .5 ? 'Sprint' : 'Steady';
+  const adj = s.total && s.night / s.total >= .25 ? 'Midnight' : s.burstyOn ? 'Sprint' : 'Steady';
   const bits = [
     s.builder >= .55 ? 'You build more than you fix' : s.builder <= .45 ? 'You fix more than you build' : 'You build and fix in equal measure',
     s.aiShare >= .25 ? 'you pair with AI' : 'you mostly code solo',
     s.dayShare >= .8 ? 'it mostly happens in daylight' : 'a lot of it happens after dark',
-    s.bursty >= .5 ? 'it comes in bursts' : 'it comes at a steady pace'];
+    s.burstyOn ? 'it comes in bursts' : 'it comes at a steady pace'];
   return { name: `The ${adj} ${noun}`, line: `${bits[0]}, and ${bits[1]}. ${bits[2][0].toUpperCase() + bits[2].slice(1)} and ${bits[3]}.`,
     sliders: [
       ['Builder', 'Fixer', s.builder, `feat ${fmt(s.typeN.feat || 0)} vs fix ${fmt(s.typeN.fix || 0)}`],
@@ -486,7 +493,7 @@ function roles(s) {
   add('AI Duet', `${pct(s.aiLead, s.total)}% of commits with ${s.byClaude ? 'Claude' : 'AI'}`, s.aiShare >= .25);
   add('Daylight Shipper', `peak hour ${hh(s.peakHour)}`, s.total >= 20 && s.dayShare >= .85);
   add('Night Owl', `${fmt(s.night)} commits between midnight and 05:00`, s.total >= 20 && s.night / s.total >= .2);
-  add('Burst Mode', `${fmt(s.busy[1])} contributions on ${fmtShort(s.busy[0] || `${RAW.year}-01-01`)}`, s.busy[1] >= 40 || s.bursty >= .55);
+  add('Burst Mode', `${fmt(s.busy[1])} contributions on ${fmtShort(s.busy[0] || `${RAW.year}-01-01`)}`, s.busy[1] >= 40 || (s.burstyOn && s.bursty >= .55));
   add('Open-Source Contributor', `${plural(s.extMerged, 'PR')} merged into other people’s public repos`, s.extMerged >= 1);
   add('Single-Letter Legend', s.oneTop ? `“${s.oneTop[0]}” × ${fmt(s.oneTop[1])}` : '', s.oneTotal >= 10);
   add('Streak Keeper', `${s.streak} days in a row`, s.streak >= 14);
@@ -566,13 +573,14 @@ function renderStory(s) {
   const prevN = s.years ? +s.years[String(Y - 1)] || 0 : 0;
   if (prevN > 0) {
     const ratio = s.calTotal / prevN, wPrev = Math.max(.6, prevN / Math.max(prevN, s.calTotal) * 100), wNow = Math.max(.6, s.calTotal / Math.max(prevN, s.calTotal) * 100);
-    const cmp = ratio >= 1.5 ? `about ${fmt(ratio)} times more` : ratio <= .67 ? `about ${Math.round((1 - ratio) * 100)}% fewer` : ratio >= 1 ? 'a bit more' : 'a bit fewer';
-    const verdict = ratio >= 3 ? 'This was the year you stopped dabbling.' : ratio >= 1.2 ? 'You turned it up this year.' : ratio <= .8 ? 'A quieter year. That counts too.' : 'Steady as she goes.';
+    const partial = s.elapsed < 360;   // the year is not over yet
+    const cmp = ratio >= 2.5 ? `about ${fmt(ratio)} times more` : ratio >= 1.1 ? `${Math.round((ratio - 1) * 100)}% more` : ratio <= .9 ? `${Math.round((1 - ratio) * 100)}% fewer` : 'about the same';
+    const verdict = ratio >= 3 ? 'This was the year you stopped dabbling.' : ratio >= 1.2 ? 'You turned it up this year.' : partial && ratio < 1 ? 'And the year isn’t over yet.' : ratio <= .8 ? 'A quieter year. That counts too.' : 'Steady as she goes.';
     S('breakout', 'violet', 'Year over year', `
       ${deco('star', 'br', 6, 10, 24, COL.lime, 3, {n: 10, depth: .7})}
       <div class="c">
         <p class="eye r" ${r(0)}>Let’s start with the obvious</p>
-        <h2 id="h-breakout" class="title wide r mt2" ${r(1)}>In ${Y - 1} you made ${fmt(prevN)} contributions. In ${Y} you made ${fmt(s.calTotal)}, ${cmp}.</h2>
+        <h2 id="h-breakout" class="title wide r mt2" ${r(1)}>In ${Y - 1} you made ${fmt(prevN)} contributions. In ${Y} you ${partial ? 'have made' : 'made'} ${fmt(s.calTotal)}${partial ? ' so far' : ''}, ${cmp}.</h2>
         <div class="mt3" role="img" aria-label="${Y - 1}: ${fmt(prevN)} contributions; ${Y}: ${fmt(s.calTotal)} contributions, on one scale from zero">
           ${[[Y - 1, prevN, wPrev, 'var(--cream)'], [Y, s.calTotal, wNow, 'var(--lime)']].map(([y, n, w, c], k) => `
           <div style="display:grid;grid-template-columns:clamp(54px,7vw,110px) 1fr;align-items:center;gap:14px;margin-top:${k ? '14px' : '0'}">
@@ -739,7 +747,7 @@ function renderStory(s) {
         <p class="eye r" ${r(0)}>Your top repos</p>
         <h2 id="h-repos" class="title wide r mt2" ${r(1)}>${lab(first)} ran away with it: ${pct(tr[0].n, s.total)}% of your commits.</h2>
         <div class="grow"></div>
-        ${rankList(tr.map(x => ({ html: lab(repoLabel(x.i, false, true)), v: x.n, tag: RAW.repos[x.i].private ? '<span class="tag">private</span>' : '' })), v => `${fmt(v)} commits`)}
+        ${rankList(tr.map(x => ({ html: lab(repoLabel(x.i, false, true)), v: x.n, tag: RAW.repos[x.i].private ? '<span class="tag">private</span>' : '' })), v => plural(v, 'commit'))}
         <p class="foot">Commits you authored, by repo · names follow your Privacy &amp; names choices</p>
       </div>`);
   }
@@ -753,7 +761,7 @@ function renderStory(s) {
         <p class="eye r" ${r(0)}>Beyond your profile</p>
         <h2 id="h-accounts" class="title wide r mt2" ${r(1)}>You committed to ${plural(s.repoCount, 'repo')} across ${plural(s.owners.length, 'account')} and orgs.</h2>
         <div class="grow"></div>
-        ${rankList(ow.map(o => ({ html: lab(ownerLabel(o.o)), v: o.n, tag: o.o.toLowerCase() === RAW.login.toLowerCase() ? '<span class="tag">you</span>' : '' })), v => `${fmt(v)} commits`)}
+        ${rankList(ow.map(o => ({ html: lab(ownerLabel(o.o)), v: o.n, tag: o.o.toLowerCase() === RAW.login.toLowerCase() ? '<span class="tag">you</span>' : '' })), v => plural(v, 'commit'))}
         <p class="foot">Commits by repo owner · rename or blur an org under Privacy &amp; names</p>
       </div>`);
   }
@@ -790,7 +798,7 @@ function renderStory(s) {
 
   // 17 open source
   if (s.ext.length) {
-    const rows = s.ext.slice().sort((a, b) => (b.state === 'merged') - (a.state === 'merged') || (a.ymd < b.ymd ? -1 : 1)).slice(0, 5);
+    const rows = s.ext.slice().sort((a, b) => (b.state === 'merged') - (a.state === 'merged') || (a.ymd < b.ymd ? -1 : 1)).slice(0, 4);
     S('opensource', 'ink', 'Open source', `
       ${deco('star', 'tr', 5, 6, 22, COL.lime, 1, {n: 12})}
       <div class="c">
@@ -806,14 +814,14 @@ function renderStory(s) {
   if (s.co) {
     const aiRows = s.aiTop.slice(0, 5);
     S('pair', 'lime', 'Co-authors', `
-      ${deco('circle', 'tr', 5, 30, 16, COL.violet, 1)}${deco('circle', 'tr', 20, 42, 9, COL.pink, 2)}
+      ${deco('circle', 'tr', -6, -9, 24, COL.violet, 1)}${deco('circle', 'tr', 15, -3, 8, COL.pink, 2)}
       <div class="c">
         <p class="eye r" ${r(0)}>Your co-authors</p>
         ${s.ai ? `<h2 id="h-pair" class="title wide r mt2" ${r(1)}>Your top collaborator was not human.</h2>
         <p class="lead r mt2" ${r(2)}>${s.byClaude ? 'Claude' : 'AI assistants'} co-authored ${fmt(s.aiLead)} of your ${plural(s.total, 'commit')}: ${pct(s.aiLead, s.total)}%. Your first AI-paired commit was on ${fmtDate(s.firstAi)}.</p>`
         : `<h2 id="h-pair" class="title wide r mt2" ${r(1)}>You shared ${plural(s.co, 'commit')} with co-authors.</h2>`}
         <div class="grow"></div>
-        ${aiRows.length ? rankList(aiRows.map(([n, v]) => ({ html: esc(n), v })), v => `${fmt(v)} commits`) : ''}
+        ${aiRows.length ? rankList(aiRows.map(([n, v]) => ({ html: esc(n), v })), v => plural(v, 'commit')) : ''}
         <p class="foot">From Co-authored-by lines in commit messages${s.humans.size ? ` · plus ${plural(s.humans.size, 'human co-author')}, not named here` : ''}</p>
       </div>`);
   }
@@ -828,7 +836,7 @@ function renderStory(s) {
         <h2 id="h-messages" class="title wide r mt2" ${r(1)}>${pct(s.conv, s.total)}% of your commits follow the type(scope) format.</h2>
         ${types.length ? `<p class="lead r mt2" ${r(2)}>You wrote ${types.slice(0, 3).map(([t, n]) => `${esc(t)} ${fmt(n)} times`).join(', ')}.${scopes.length ? ` ${esc(scopes[0][0])} topped your scopes with ${fmt(scopes[0][1])}${scopes.length > 1 ? `, then ${scopes.slice(1).map(([sc, n]) => `${esc(sc)} (${fmt(n)})`).join(' and ')}` : ''}.` : ''}</p>` : `<p class="lead r mt2" ${r(2)}>Conventional commits look like “feat(auth): add login”. Maybe a 2027 thing?</p>`}
         <div class="grow"></div>
-        ${types.length ? rankList(types.map(([t, n]) => ({ html: esc(t), v: n })), v => `${fmt(v)} commits`) : ''}
+        ${types.length ? rankList(types.map(([t, n]) => ({ html: esc(t), v: n })), v => plural(v, 'commit')) : ''}
         <p class="foot">Conventional-commit types from each commit’s first line · scopes only from repos set to Show</p>
       </div>`);
   }
@@ -938,11 +946,11 @@ function renderStory(s) {
   // 26 wrap
   const sumTiles = [[fmt(s.calTotal), calName], [fmt(s.total), 'commits'], [fmt(s.prMerged), 'PRs merged'], [`${s.streak} days`, 'longest streak'], [s.langs[0] ? esc(s.langs[0].name) : '—', 'top language'], [hh(s.peakHour), 'peak hour']];
   S('wrap', 'ink', 'That’s a wrap', `
-    ${deco('circle', 'tr', -10, -10, 40, COL.pink, 0)}${deco('star', 'br', 4, 4, 22, COL.lime, 1)}
+    ${deco('circle', 'tr', -10, -10, 40, COL.pink, 0)}${deco('star', 'br', -3, -4, 16, COL.lime, 1)}
     <div class="c">
       <p class="eye r" ${r(0)}>@${esc(RAW.login)} · ${Y}</p>
       <h2 id="h-wrap" class="huge r mt2" ${r(1)}>That’s a wrap.</h2>
-      <p class="lead r mt2" ${r(2)}>${esc(displayName())}, you are <b style="color:var(--lime)">${s.persona.name}</b>.</p>
+      <p class="lead r mt2" style="max-width:none" ${r(2)}>${esc(displayName())}, you are <b style="color:var(--lime)">${s.persona.name}</b>.</p>
       <div class="grow"></div>
       <div class="tiles three">${sumTiles.map(([n, l], k) => `<div class="tile r" ${r(k + 3)}><p class="t-num${String(n).length > 8 ? ' long' : ''}">${n}</p><p class="t-lab">${l}</p></div>`).join('')}</div>
       <div class="row-btns mt3 r" ${r(9)}><button class="btn big solid" data-act="card">See your card</button><button class="btn big" data-act="privacy">Privacy &amp; names</button><button class="btn big" data-act="save">Save safe copy</button></div>
@@ -951,7 +959,7 @@ function renderStory(s) {
   finish();
 
   function finish() {
-    $('#story').innerHTML = SLIDES.map(x => `<section id="s-${x.id}" class="bg-${x.bg}${seen.has(x.id) ? ' in' : ''}" aria-labelledby="h-${x.id}" aria-roledescription="slide" data-label="${esc(x.label)}">${x.html}</section>`).join('');
+    $('#story').innerHTML = SLIDES.map(x => `<section id="s-${x.id}" class="bg-${x.bg}${seen.has(x.id) ? ' in' : ''}"${seen.has(x.id) ? ' data-counted="1"' : ''} aria-labelledby="h-${x.id}" aria-roledescription="slide" data-label="${esc(x.label)}">${x.html}</section>`).join('');
     buildNav();
   }
 }
@@ -983,6 +991,10 @@ addEventListener('keydown', e => {
   if (e.target.matches('input,select,textarea')) return;
   const secs = [...document.querySelectorAll('#story section')];
   const cur = secs.findIndex(x => { const b = x.getBoundingClientRect(); return b.top <= innerHeight / 2 && b.bottom > innerHeight / 2; });
+  // a slide taller than the screen (zoom, small phones): let the keys scroll through it before jumping
+  const box = cur >= 0 ? secs[cur].getBoundingClientRect() : null;
+  if (box && ['ArrowDown', 'PageDown', ' '].includes(e.key) && box.bottom > innerHeight + 4) return;
+  if (box && ['ArrowUp', 'PageUp'].includes(e.key) && box.top < -4) return;
   if (['ArrowDown','PageDown','ArrowRight'].includes(e.key) || (e.key === ' ' && !e.target.matches('button,a'))) { e.preventDefault(); secs[Math.min(cur + 1, secs.length - 1)].scrollIntoView(); }
   if (['ArrowUp','PageUp','ArrowLeft'].includes(e.key)) { e.preventDefault(); secs[Math.max(cur - 1, 0)].scrollIntoView(); }
 });
@@ -1034,14 +1046,11 @@ function fit() {
 addEventListener('resize', fit);
 
 function render() {
-  let s;
-  try { s = compute(); }
+  try { const s = compute(); renderStory(s); renderCard(s); fitChips(); }
   catch (e) {
     console.error(e);
     $('#story').innerHTML = `<section class="bg-pink" aria-labelledby="h-err"><div class="c"><p class="eye">Something broke</p><h2 id="h-err" class="title mt2">This page could not read its data.</h2><p class="lead mt2">${esc(e.message || e)}. Re-run <code>python wrapped.py</code> to regenerate it.</p></div></section>`;
-    return;
   }
-  renderStory(s); renderCard(s); fitChips();
 }
 
 // ---------- privacy panel ----------
@@ -1074,7 +1083,7 @@ function buildPanel() {
       <button class="btn" data-bulk="show">Show all</button>
       <button class="btn" data-bulk="blur-private">Blur private</button>
       <button class="btn" data-bulk="hide-private">Hide names of private</button>
-      <button class="btn" data-bulk="hide-all">Hide all names</button>
+      <button class="btn" data-bulk="hide-all">Hide all names and orgs</button>
       <button class="btn" data-bulk="exclude-org">Exclude other people’s orgs</button>
     </div>
     <h3>Accounts &amp; orgs</h3>
@@ -1084,7 +1093,7 @@ function buildPanel() {
     <input type="text" id="rfilter" aria-label="Filter repos" placeholder="filter repos..." style="width:100%;margin-bottom:6px">
     <p><b>Show</b> normal · <b>Blur</b> blurred on screen (becomes “Hidden repo” in the saved copy) · <b>Rename</b> your own label · <b>Hide name</b> “Hidden repo #n” · <b>Exclude</b> removed from every number except GitHub’s calendar and the new-repo count.</p>
     <div id="rlist">${order.map(({ i, n }) => { const r = RAW.repos[i], c = ST.repos[r.name] || { m: 'show' }; return `
-      <div class="rrow" data-i="${i}" data-name="${esc(r.name.toLowerCase())}"><span class="n">${esc(r.name)} ${r.private ? '<small>private</small>' : ''}</span><small>${n} commits</small>
+      <div class="rrow" data-i="${i}" data-name="${esc(r.name.toLowerCase())}"><span class="n">${esc(r.name)} ${r.private ? '<small>private</small>' : ''}</span><small>${plural(n, 'commit')}</small>
         <select aria-label="Mode for ${esc(r.name)}">${opt('show', c.m, 'Show')}${opt('blur', c.m, 'Blur')}${opt('rename', c.m, 'Rename')}${opt('hide', c.m, 'Hide name')}${opt('exclude', c.m, 'Exclude')}</select>
         ${c.m === 'rename' ? `<input type="text" aria-label="Label for ${esc(r.name)}" placeholder="label shown instead" value="${esc(c.t || '')}">` : ''}</div>`; }).join('')}</div>`;
 }
@@ -1116,10 +1125,14 @@ $('#panel').addEventListener('click', e => {
     if (b === 'exclude-org' && !mine) ST.repos[r.name] = { m: 'exclude' };
   });
   if (b === 'show') ST.owners = {};
+  if (b === 'hide-all') for (const o of new Set(RAW.repos.map(ownerOf))) if (o.toLowerCase() !== RAW.login.toLowerCase()) (ST.owners[o] = ST.owners[o] || {}).blur = true;
   save(); buildPanel(); render();
 });
 
 // ---------- safe copy ----------
+// exact byte counts could fingerprint a hidden repo; the page only needs each language's share
+const shares = L => { const t = Object.values(L || {}).reduce((a, b) => a + (+b || 0), 0) || 1, o = {};
+  for (const [k, v] of Object.entries(L || {})) { const q = Math.round((+v || 0) / t * 1000); if (q > 0) o[k] = q; } return o; };
 function safeData() {
   const keep = RAW.repos.map((r, i) => mode(i) !== 'exclude');
   const remap = {}, repos = [];
@@ -1128,7 +1141,7 @@ function safeData() {
     remap[i] = repos.length;
     const o = ownerOf(r), oc = ST.owners[o] || {};
     repos.push({ name: repoLabel(i, true).text, final: true, owner: oc.blur ? 'Hidden org' : (oc.alias || o), private: r.private, language: r.language, stars: 0,
-      owner_is_user: o.toLowerCase() === RAW.login.toLowerCase(), fork: !!r.fork, langs: r.langs || {} });
+      owner_is_user: o.toLowerCase() === RAW.login.toLowerCase(), fork: !!r.fork, langs: shares(r.langs) });
   });
   // keep only the scopes of repos shown by name, and only if scopes are on
   const scopes = [], sIdx = {};
@@ -1138,7 +1151,7 @@ function safeData() {
   const coauthors = RAW.coauthors.map(a => a.ai ? { name: a.name, ai: true } : { name: `Co-author ${++h}`, ai: false });
   const gh = ST.calSource === 'github' && hasCal;
   return { login: RAW.login, name: ST.showName ? RAW.name : null, year: RAW.year, generated: RAW.generated, reviewed: RAW.reviewed,
-    sanitized: true, preset: { tz: ST.tz, showName: ST.showName, showAvatar: ST.showAvatar, calSource: gh ? 'github' : 'commits', showScopes: ST.showScopes },
+    sanitized: true, demo: !!RAW.demo, preset: { tz: ST.tz, showName: ST.showName, showAvatar: ST.showAvatar, calSource: gh ? 'github' : 'commits', showScopes: ST.showScopes },
     repos, types: RAW.types, scopes, coauthors,
     commits: RAW.commits.filter(c => keep[c[0]]).map(c => [remap[c[0]], c[1], c[2] ?? -1, c[3] ?? -1, c[4] || 0, c[5] ?? -1, scopeOf(c), c[7] || '', c[8] || []]),
     prs: RAW.prs.filter(p => keep[p[0]]).map(p => [remap[p[0]], p[1], p[2], p[3] || null, p[4] || null, isClear(p[0]) ? (p[5] || null) : null]),
@@ -1149,12 +1162,18 @@ function saveSafeCopy() {
   doc.querySelector('#data').textContent = JSON.stringify(safeData()).replace(/</g, '\\u003c');
   doc.querySelector('#story').innerHTML = ''; doc.querySelector('#card').innerHTML = ''; doc.querySelector('#panel').innerHTML = ''; doc.querySelector('#panel').className = ''; doc.querySelector('#nav').innerHTML = '';
   doc.querySelector('body').className = 'view-story'; doc.className = 'story';
+  doc.querySelector('#bStory').className = 'btn on'; doc.querySelector('#bStory').setAttribute('aria-pressed', 'true');
+  doc.querySelector('#bCard').className = 'btn'; doc.querySelector('#bCard').setAttribute('aria-pressed', 'false');
+  doc.querySelector('#bPriv').setAttribute('aria-expanded', 'false');
   const blob = new Blob(['<!DOCTYPE html>\n' + doc.outerHTML], { type: 'text/html' });
   const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `wrapped-${RAW.year}-safe.html`; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 2000);
 }
 function askSave() {
-  if (!confirm('Save a copy with your choices baked in?\n\n- Excluded repos are removed entirely.\n- Blurred repos are saved as "Hidden repo #n".\n- Human co-author names are replaced; scopes and PR titles are kept only for repos set to Show.\n- GitHub\'s calendar is kept only if "Use GitHub\'s contribution calendar" is on.\n\nThe copy contains your commit timestamps and only the repo names you chose to show.')) return;
+  const orgs = [...new Set(RAW.repos.filter((r, i) => mode(i) !== 'exclude').map(ownerOf))]
+    .filter(o => o.toLowerCase() !== RAW.login.toLowerCase() && !(ST.owners[o] || {}).blur).map(o => (ST.owners[o] || {}).alias || o);
+  const orgLine = orgs.length ? `\n\nThese account and org names stay visible: ${orgs.slice(0, 8).join(', ')}${orgs.length > 8 ? ', ...' : ''}. Alias or blur them under Accounts & orgs if you need to.` : '';
+  if (!confirm('Save a copy with your choices baked in?\n\n- Excluded repos are removed entirely.\n- Blurred repos are saved as "Hidden repo #n".\n- Human co-author names are replaced; scopes and PR titles are kept only for repos set to Show.\n- GitHub\'s calendar is kept only if "Use GitHub\'s contribution calendar" is on.\n\nThe copy contains your commit timestamps and only the repo names you chose to show.' + orgLine)) return;
   saveSafeCopy();
 }
 
