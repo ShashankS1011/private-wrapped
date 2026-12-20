@@ -177,10 +177,12 @@ def collect(client, login, year):
     repos = {}
     for n in names:
         info = client.get(f"/repos/{n}") or {}
+        langs_data = client.get(f"/repos/{n}/languages") or {}
         repos[n] = {
             "name": n,
             "private": bool(info.get("private", True)),
             "language": info.get("language"),
+            "languages": langs_data if isinstance(langs_data, dict) else {},
             "stars": info.get("stargazers_count", 0),
             "owner_is_user": n.split("/")[0].lower() == login.lower(),
         }
@@ -194,13 +196,13 @@ def demo_data(year):
     rnd = random.Random(year)
     # name, private, language, relative weight
     repos = [
-        ("acme-corp/payments-api", True, "Go", 30),
-        ("acme-corp/web-app", True, "TypeScript", 26),
-        ("acme-corp/infra", True, "HCL", 14),
-        ("acme-corp/mobile", True, "Kotlin", 6),
-        ("demo-user/side-project", True, "Python", 12),
-        ("demo-user/open-source-lib", False, "Python", 8),
-        ("demo-user/dotfiles", False, "Shell", 4),
+        ("acme-corp/payments-api", True, "Go", 30, {"Go": 45000, "SQL": 5000}),
+        ("acme-corp/web-app", True, "TypeScript", 26, {"TypeScript": 38000, "HTML": 4000, "CSS": 3000}),
+        ("acme-corp/infra", True, "HCL", 14, {"HCL": 18000, "Shell": 2000}),
+        ("acme-corp/mobile", True, "Kotlin", 6, {"Kotlin": 12000}),
+        ("demo-user/side-project", True, "Python", 12, {"Python": 15000}),
+        ("demo-user/open-source-lib", False, "Python", 8, {"Python": 10000}),
+        ("demo-user/dotfiles", False, "Shell", 4, {"Shell": 3000}),
     ]
     repos.sort(key=lambda r: r[0])
     weights = [r[3] for r in repos]
@@ -230,8 +232,8 @@ def demo_data(year):
     return {
         "login": "demo-user", "name": "Demo User", "year": year, "demo": True,
         "generated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-        "repos": [{"name": n, "private": pv, "language": lang, "stars": 0, "owner_is_user": n.startswith("demo-user/")}
-                  for n, pv, lang, _ in repos],
+        "repos": [{"name": n, "private": pv, "language": lang, "languages": langs, "stars": 0, "owner_is_user": n.startswith("demo-user/")}
+                  for n, pv, lang, _, langs in repos],
         "commits": commits, "prs": prs, "reviewed": 14,
     }
 

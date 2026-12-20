@@ -205,7 +205,16 @@ function compute() {
     if (p.h < 5) night++; if (dow === 0 || dow === 6) weekend++;
     repoN[c[0]] = (repoN[c[0]]||0) + 1;
     const o = ownerOf(r); ownerN[o] = (ownerN[o]||0) + 1;
-    if (r.language) langN[r.language] = (langN[r.language]||0) + 1;
+  });
+  RAW.repos.forEach((r, i) => {
+    if (mode(i) === 'exclude' || !(repoN[i] > 0)) return;
+    if (r.languages && Object.keys(r.languages).length > 0) {
+      for (const [lang, bytes] of Object.entries(r.languages)) {
+        langN[lang] = (langN[lang] || 0) + bytes;
+      }
+    } else if (r.language) {
+      langN[r.language] = (langN[r.language] || 0) + repoN[i];
+    }
   });
   // calendar
   const cal = [];
