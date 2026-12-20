@@ -83,6 +83,24 @@ class Client:
         self.api_url = api_url.rstrip("/")
         self.last_search = 0.0
 
+    def graphql(self, query, variables=None):
+        url = self.api_url.rsplit("/api/v3", 1)[0] + "/graphql" if "/api/v3" in self.api_url else "https://api.github.com/graphql"
+        req = urllib.request.Request(
+            url,
+            data=json.dumps({"query": query, "variables": variables or {}}).encode("utf-8"),
+            headers={
+                "Authorization": "Bearer " + self.token,
+                "Content-Type": "application/json",
+                "User-Agent": "private-wrapped",
+            },
+        )
+        try:
+            with urllib.request.urlopen(req, timeout=60) as r:
+                res = json.loads(r.read().decode("utf-8"))
+                return res.get("data")
+        except Exception:
+            return None
+
     def get(self, path, params=None, search=False, tries=6):
         url = self.api_url + path + ("?" + urllib.parse.urlencode(params) if params else "")
 
@@ -184,6 +202,26 @@ def collect(client, login, year):
     rv = client.get("/search/issues", {"q": q, "per_page": 1}, search=True)
     reviewed = rv["total_count"] if rv else 0
 
+    log("Checking commit totals across all branches via GraphQL ...")
+    query = """
+    query($login: String!, $from: DateTime!, $to: DateTime!) {
+      user(login: $login) {
+        contributionsCollection(from: $from, to: $to) {
+          totalCommitContributions
+        }
+      }
+    }
+    """
+    from_iso = f"{start.isoformat()}T00:00:00Z"
+    to_iso = f"{end.isoformat()}T23:59:59Z"
+    gql_res = client.graphql(query, {"login": login, "from": from_iso, "to": to_iso})
+    total_all_branches = None
+    if gql_res and gql_res.get("user"):
+        coll = gql_res["user"].get("contributionsCollection") or {}
+        total_all_branches = coll.get("totalCommitContributions")
+        if total_all_branches is not None:
+            log(f"  total commits across all branches (GraphQL): {total_all_branches}")
+
     log("Reading repo details ...")
     names = sorted({c[0] for c in commits} | {p[0] for p in prs})
     repos = {}
@@ -198,7 +236,7 @@ def collect(client, login, year):
             "stars": info.get("stargazers_count", 0),
             "owner_is_user": n.split("/")[0].lower() == login.lower(),
         }
-    return commits, prs, reviewed, repos
+    return commits, prs, reviewed, repos, total_all_branches
 
 
 def demo_data(year):
@@ -302,7 +340,7 @@ def main():
     if login.lower() != me["login"].lower():
         log(f"note: fetching public + shared data for {login}; only the token owner's private repos are visible.")
 
-    commits, prs, reviewed, repos = collect(client, login, args.year)
+    commits, prs, reviewed, repos, total_all_branches = collect(client, login, args.year)
     if not commits:
         log("No commits found. Common reasons:\n"
             "  1. Wrong year or zero commits in this period.\n"
@@ -320,6 +358,7 @@ def main():
         "generated": dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "api_url": args.api_url,
         "github_host": _github_host(args.api_url),
+        "total_all_branches": total_all_branches,
         "repos": [repos[n] for n in names],
         "commits": [[idx[r], d] for r, d, _ in commits],
         "prs": [[idx[r], d, 1 if m else 0] for r, d, m in prs],
